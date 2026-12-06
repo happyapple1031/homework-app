@@ -20,6 +20,7 @@
 
 ## 주소와 계정
 - 배포 주소: https://homework-app-chi.vercel.app (교사는 `/teacher`)
+- GitHub (공개): https://github.com/happyapple1031/homework-app — 대학원 이클래스 제출용. **공개 저장소라 개인 메일·비밀값을 절대 넣지 않아요.** 이 저장소의 커밋 메일은 가림용(`…@users.noreply.github.com`)으로 설정돼 있어요. 2026-12-06 이전 기록은 이 컴퓨터의 `private-history` 브랜치에만 있고 올리지 않아요.
 - Supabase 프로젝트: `vheruusersikeabqkldb` (대시보드 로그인은 GitHub 계정)
 - Vercel: GitHub 계정(happyapple1031)으로 로그인. 새 컴퓨터에서는 `npx vercel login` 후 나온 주소에서 [Confirm]
 - 다시 올리는 명령은 구현계획.md "배포" 부분에 있어요. **올리기 전에 먼저 물어봐요.**
