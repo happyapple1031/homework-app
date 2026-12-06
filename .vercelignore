@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.env.local
+.claude
+.vercel
+*.md
+supabase
+scripts
+화면비교

@@ -1,0 +1,185 @@
+import { useRef, useState } from 'react'
+import { friendly } from '../lib/errors'
+import { downscale } from '../lib/image'
+import { cropSheet, sheetUrl, uploadPromptImage } from '../lib/sheet'
+
+// 학생에게 보일 문제: 글 + (있으면) 그림. 과제 만들기·정답 고치기에서 같이 써요 (019 SQL)
+//  - 그림은 문제지 사진에서 네모로 잘라 넣거나(✂️), 사진을 따로 골라 넣어요
+export default function PromptFields({ text, image, sheetPages, onChange }: {
+  text: string
+  image: string | null
+  sheetPages: string[]
+  onChange: (patch: { prompt?: string; promptImage?: string | null }) => void
+}) {
+  const [cropping, setCropping] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function pickFile(file: File) {
+    setBusy(true)
+    setError(null)
+    try {
+      onChange({ promptImage: await uploadPromptImage(await downscale(file, 1600, 0.88)) })
+    } catch (e) {
+      setError(friendly(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-sky-light/40 p-3">
+      <label className="flex flex-col gap-1">
+        <span className="text-sm text-ink-soft">
+          학생에게 보일 문제 (선택 · 태블릿으로 풀 때 답 칸 바로 위에 보여요. 종이로 풀면 비워 둬요)
+        </span>
+        <textarea
+          value={text}
+          onChange={(e) => onChange({ prompt: e.target.value })}
+          rows={2}
+          placeholder="예: 23 × 4 = ?"
+          className="rounded-xl border border-line bg-white px-3 py-2"
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        {image ? (
+          <>
+            <img src={sheetUrl(image)} alt="문제 그림" className="max-h-32 rounded-lg border border-line-soft bg-white" />
+            <button type="button" onClick={() => onChange({ promptImage: null })} className="text-sm text-ink-soft underline">그림 빼기</button>
+          </>
+        ) : (
+          <>
+            {sheetPages.length > 0 ? (
+              <button type="button" onClick={() => setCropping(true)} disabled={busy} className="rounded-xl border border-dashed border-accent bg-white px-3 py-1.5 text-sm font-bold text-accent">
+                ✂️ 문제지에서 잘라 넣기
+              </button>
+            ) : (
+              // 기능이 있다는 걸 알 수 있게 흐리게 보여 줘요
+              <button
+                type="button"
+                disabled
+                className="cursor-not-allowed rounded-xl border border-dashed border-line bg-white px-3 py-1.5 text-sm text-ink-soft opacity-70"
+                title="문제지 사진을 먼저 넣으면 여기서 잘라 넣을 수 있어요 (새 과제: ② 문제지 사진 · 현황판: ⋯ → 📄 문제지 사진)"
+              >
+                ✂️ 잘라 넣기 <span className="font-normal">(문제지 사진을 먼저 넣어요)</span>
+              </button>
+            )}
+            <label className={`rounded-xl border border-dashed border-line bg-white px-3 py-1.5 text-sm text-accent ${busy ? 'opacity-50' : 'cursor-pointer'}`}>
+              {busy ? '올리는 중...' : '🖼 그림 사진 넣기'}
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                disabled={busy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) pickFile(f)
+                }}
+              />
+            </label>
+            <span className="text-sm text-ink-soft">그림·도형·표가 있는 문제만 넣어요</span>
+          </>
+        )}
+      </div>
+      {error && <p className="text-sm font-bold text-wrong">{error}</p>}
+      {cropping && (
+        <CropDialog
+          pages={sheetPages}
+          onClose={() => setCropping(false)}
+          onDone={(path) => {
+            setCropping(false)
+            onChange({ promptImage: path })
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+type Rect = { x: number; y: number; w: number; h: number }
+
+// 문제지 사진 위에 손가락·마우스로 네모를 그려서 그 부분만 잘라요
+function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () => void; onDone: (path: string) => void }) {
+  const [page, setPage] = useState(0)
+  const [rect, setRect] = useState<Rect | null>(null) // 화면 위 비율(0~1)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const imgRef = useRef<HTMLImageElement>(null)
+  const start = useRef<{ x: number; y: number } | null>(null)
+
+  const rel = (e: React.PointerEvent) => {
+    const r = imgRef.current!.getBoundingClientRect()
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }
+  }
+  function down(e: React.PointerEvent) {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    start.current = rel(e)
+    setRect({ ...start.current, w: 0, h: 0 })
+  }
+  function move(e: React.PointerEvent) {
+    if (!start.current) return
+    const p = rel(e)
+    const s = start.current
+    setRect({ x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) })
+  }
+  function up() {
+    start.current = null
+  }
+
+  const okRect = rect && rect.w > 0.02 && rect.h > 0.01
+
+  async function confirm() {
+    if (!okRect || !imgRef.current) return
+    setBusy(true)
+    setError(null)
+    try {
+      const img = imgRef.current
+      const W = img.naturalWidth
+      const H = img.naturalHeight
+      const blob = await cropSheet(pages[page], { x: rect.x * W, y: rect.y * H, w: rect.w * W, h: rect.h * H })
+      onDone(await uploadPromptImage(blob))
+    } catch (e) {
+      setError(friendly(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-ink/90" role="dialog" aria-modal="true" aria-label="문제지에서 잘라 넣기">
+      <div className="flex flex-wrap items-center gap-2 p-3 text-white">
+        <b className="mr-auto text-lg">✂️ 이 문제 부분을 네모로 그려요</b>
+        {pages.length > 1 &&
+          pages.map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => {
+                setPage(i)
+                setRect(null)
+              }}
+              className={`rounded-xl px-3 py-1.5 font-bold ${page === i ? 'bg-white text-ink' : 'bg-white/15'}`}
+            >
+              {i + 1}쪽
+            </button>
+          ))}
+        <button type="button" onClick={onClose} disabled={busy} className="rounded-xl bg-white/15 px-3 py-1.5">취소</button>
+        <button type="button" onClick={confirm} disabled={!okRect || busy} className="rounded-xl bg-accent px-4 py-1.5 font-bold text-white disabled:opacity-40">
+          {busy ? '넣는 중...' : '이 부분 넣기'}
+        </button>
+      </div>
+      {error && <p className="px-3 pb-2 font-bold text-help">{error}</p>}
+      <div className="flex-1 overflow-auto px-3 pb-3">
+        <div className="relative mx-auto w-fit select-none touch-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <img ref={imgRef} crossOrigin="anonymous" src={sheetUrl(pages[page])} alt={`문제지 ${page + 1}쪽`} draggable={false} className="block max-w-full bg-white" style={{ maxWidth: 'min(100%, 1100px)' }} />
+          {rect && (
+            <div
+              className="pointer-events-none absolute border-4 border-help bg-help/15"
+              style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

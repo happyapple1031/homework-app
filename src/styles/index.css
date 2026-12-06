@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+/* 나눔스퀘어라운드 (네이버 한글 공식 배포 · SIL 오픈 폰트 라이선스)
+   굵기마다 파일이 따로라서, font-weight로 고를 수 있게 한 이름으로 묶어요 */
+@font-face { font-family: "NanumSquareRound"; font-weight: 300; font-display: swap;
+  src: url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundL.woff2) format("woff2"),
+       url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundL.woff) format("woff"); }
+@font-face { font-family: "NanumSquareRound"; font-weight: 400 500; font-display: swap;
+  src: url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundR.woff2) format("woff2"),
+       url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundR.woff) format("woff"); }
+@font-face { font-family: "NanumSquareRound"; font-weight: 600 700; font-display: swap;
+  src: url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundB.woff2) format("woff2"),
+       url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundB.woff) format("woff"); }
+@font-face { font-family: "NanumSquareRound"; font-weight: 800 900; font-display: swap;
+  src: url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundEB.woff2) format("woff2"),
+       url(https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareRound/NanumSquareRoundEB.woff) format("woff"); }
+
+/* 휴대폰을 가로로 눕혔을 때처럼 화면 높이가 낮을 때: short:… */
+@custom-variant short (@media (max-height: 500px));
+
+/* 따뜻하고 귀여운 팔레트 — 여기만 바꾸면 앱 전체 색이 바뀌어요
+   (이름의 sky는 처음 하늘색 시절 이름이에요. 지금은 버터색을 뜻해요)
+   글자 대비는 모두 WCAG AA(4.5:1) 이상으로 맞췄어요. */
+@theme {
+  --color-bg: #FFFAF0;          /* 크림색 바탕 */
+  --color-sky-light: #FFF1D1;   /* 연한 버터: 버튼·칸 바탕 */
+  --color-sky: #FFD27A;         /* 버터: 강조 바탕·눌린 그림자 (테두리에는 쓰지 않아요) */
+  --color-line: #D9CAB1;        /* 테두리: 입력 칸·보조 버튼 (차분한 회갈색) */
+  --color-line-soft: #EEE4D3;   /* 옅은 테두리: 카드·구분선 */
+  --color-ink: #3B2F24;         /* 글자: 따뜻한 갈색 */
+  --color-ink-soft: #7A644E;    /* 보조 글자 */
+  --color-accent: #2B7A4B;      /* 주요 버튼·정답: 풀잎 초록 */
+  --color-accent-dark: #1E5634; /* 초록 버튼 아래 그림자 */
+  --color-ok-bg: #E2F3E7;       /* 정답 칸 바탕 */
+  --color-partial: #EEE6FF;     /* △ 부분 정답 칸 바탕 (연보라) */
+  --color-help: #F59A3C;        /* 도움 요청: 주황 (위 글자는 진한 갈색) */
+  --color-help-dark: #C9741E;
+  --color-wrong-bg: #FFE4E0;
+  --color-wrong: #B3372B;
+  /* 현황판 격자 칸: 교실 큰 화면에서도 한눈에 보이게 더 진하게 (글자도 더 진하게 맞춤) */
+  --color-ok-cell: #BFE6CB;     /* 정답 칸 (글자 accent-dark, 대비 6.3) */
+  --color-wrong-cell: #FFCCC4;  /* 틀린 칸 (글자 wrong-dark, 대비 5.8) */
+  --color-wrong-dark: #8F2A20;
+  --font-sans: "NanumSquareRound", "Noto Sans KR", system-ui, sans-serif;
+  --font-display: "NanumSquareRound", "Noto Sans KR", system-ui, sans-serif; /* 제목은 가장 굵게(ExtraBold) */
+}
+
+html, body {
+  background-color: var(--color-bg);
+  /* 노트 같은 작은 점무늬 (글자 뒤에서 거슬리지 않게 옅게) */
+  background-image: radial-gradient(rgb(255 210 122 / 0.18) 1.2px, transparent 1.2px);
+  background-size: 22px 22px;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 입력 칸에 들어가면 초록 테두리로 지금 쓰는 칸을 알려요 */
+input:focus:not([type="checkbox"]):not([type="radio"]), textarea:focus, select:focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+/* 제목은 나눔스퀘어라운드 ExtraBold */
+h1, h2, .font-display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+/* 말랑한 "눌리는" 버튼: 아래 그림자 → 누르면 쏙 들어가요 */
+button.bg-accent:not(:disabled) { box-shadow: 0 4px 0 var(--color-accent-dark); }
+button.bg-sky-light:not(:disabled) { box-shadow: 0 4px 0 var(--color-sky); }
+button.border-help:not(:disabled) { box-shadow: 0 3px 0 var(--color-help-dark); }
+button.bg-accent:not(:disabled):active,
+button.bg-sky-light:not(:disabled):active,
+button.border-help:not(:disabled):active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--color-sky);
+}
+button.bg-accent:not(:disabled):active { box-shadow: 0 1px 0 var(--color-accent-dark); }
+button { transition: transform 80ms ease, box-shadow 80ms ease, background-color 120ms ease; }
+
+/* 흰 카드에 포근한 그림자 */
+li.rounded-2xl.bg-white,
+section.rounded-2xl.bg-white {
+  box-shadow: 0 2px 0 rgb(59 47 36 / 0.05), 0 8px 20px rgb(59 47 36 / 0.06);
+}
+
+/* 키보드로 움직일 때 지금 어디인지 잘 보이게 */
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* 크롭 틀: 아이 손가락에 맞게 모서리 손잡이를 크게, 변 가운데 손잡이는 숨김 */
+.cropper-point {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 50%;
+  background-color: var(--color-accent) !important;
+  border: 5px solid #fff;
+  opacity: 1 !important;
+}
+.cropper-point.point-n, .cropper-point.point-s,
+.cropper-point.point-e, .cropper-point.point-w { display: none; }
+.cropper-point.point-nw { left: -22px !important; top: -22px !important; }
+.cropper-point.point-ne { right: -22px !important; top: -22px !important; }
+.cropper-point.point-sw { left: -22px !important; bottom: -22px !important; }
+.cropper-point.point-se { right: -22px !important; bottom: -22px !important; }
+.cropper-point.point-se::before { display: none; }
+.cropper-view-box { outline: 3px solid var(--color-sky) !important; }
+.cropper-line { opacity: 0 !important; }
+.cropper-line.line-n, .cropper-line.line-s { height: 24px !important; }
+.cropper-line.line-n { top: -12px !important; }
+.cropper-line.line-s { bottom: -12px !important; }
+.cropper-line.line-e, .cropper-line.line-w { width: 24px !important; }
+.cropper-line.line-e { right: -12px !important; }
+.cropper-line.line-w { left: -12px !important; }
+
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+
+/* 누르는 순간 버튼이 살짝 들어가서, 눌렸다는 것을 바로 알아요 (0.4초 안 반응) */
+@layer base {
+  button:not(:disabled):active { scale: 0.96; }
+  button { transition: scale 80ms ease-out; }
+}
+
+/* 다 풀었을 때 축하 창 */
+@keyframes celebrate-pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes celebrate-fall {
+  0% { transform: translateY(-40px) rotate(0); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateY(220px) rotate(200deg); opacity: 0; }
+}
+.celebrate-pop { animation: celebrate-pop 600ms ease-out both; }
+.celebrate-fall { display: inline-block; animation: celebrate-fall 1.8s ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  .celebrate-pop, .celebrate-fall { animation: none; }
+  .celebrate-fall { display: none; }
+  button:not(:disabled):active { scale: none; }
+}

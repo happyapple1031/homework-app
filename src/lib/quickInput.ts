@@ -1,0 +1,172 @@
+// 빠른 입력: 한 줄에 문제 하나씩 적으면 문제 칸으로 바꿔 줘요.
+//
+//   1 ③                      → 객관식, 정답 ③
+//   2 92, 92개               → 단답형, 정답 "92" 또는 "92개"
+//   3 1,000                  → 단답형, 정답 "1,000" (숫자 속 쉼표는 나누지 않아요)
+//   4 서술: 모범답안 기준: 꼭 들어갈 내용
+//   5 ② 해설: 더하기를 먼저 해요   → 어느 줄이든 "해설:" 뒤는 해설
+//   8 45 힌트: 일의 자리부터 더해 봐요 → "힌트:" 뒤는 학생이 도움을 누를 때 먼저 보는 힌트
+//   8 45 힌트: … 힌트2: 첫 단계 힌트3: 비슷한 쉬운 문제 → 단계별 힌트 (힌트1:도 돼요)
+//   6 서술: 모범답안 기준: … 문제: 왜 그렇게 생각했나요?   → "문제:"는 학생 화면 답 칸 위에 보일 문제 (서술형은 AI 채점에도 씀)
+//   2 92 문제: 23 × 4 = ?    → 어느 문제든 "문제:"를 붙이면 태블릿으로 풀 때 답 칸 위에 보여요
+//   9 ③ 유형: 받아올림 곱셈  → "유형:" 뒤는 문제 유형(개념). 유형별로 걸린 시간·오답률을 모아 봐요
+//  10 36 학습지: 4-(1)      → "학습지:" 뒤는 학습지 번호. 학생 화면·현황판에 앱 번호와 같이 보여요
+//  11 546 728 칸: 2          → "칸:" 빈칸 2개 (학생 화면에 답 칸 2개, 순서 상관없이 채점). 정답은 빈칸 수만큼 띄어 써요
+//  12 3 5 칸: (1) (2)        → 이름 있는 빈칸 (학습지에 (1)(2)·㉠㉡이 있을 때). 순서까지 맞아야 정답
+//   7 1/2                   → 분수 속 /는 나누지 않아요 (정답을 나눌 땐 " / "처럼 띄어 쓰거나 쉼표)
+//   # 로 시작하는 줄은 메모 (무시)
+//
+// 줄 앞 번호(1, 1., 1), 1번)는 있어도 없어도 돼요. 문제 순서는 줄 순서예요.
+
+import type { QType } from './types'
+
+export type ParsedQuestion = {
+  line: number // 몇 번째 줄인지 (1부터)
+  no: number | null // 줄 앞에 적은 번호
+  type: QType
+  choice: number | null
+  accepted: string[]
+  model_answer: string
+  rubric: string
+  prompt: string
+  explanation: string
+  hint: string
+  hint2: string
+  hint3: string
+  topic: string
+  label: string // 학습지 번호 (예: "4-(1)")
+  blanks: string // 빈칸 (예: "2", "(1) (2)"). 없으면 ""
+  checkNote: string | null // "# ⚠️" 메모가 바로 위에 있던 문제 (학습지 분석이 확인해 달라고 한 것)
+}
+
+export type ParseResult = {
+  questions: ParsedQuestion[]
+  errors: { line: number; text: string; message: string }[]
+  warnings: string[]
+}
+
+const CIRCLE = '①②③④⑤'
+const circleIndex = (s: string) => {
+  const i = CIRCLE.indexOf(s)
+  if (i >= 0) return i + 1
+  return null
+}
+
+function splitNumber(line: string): { no: number | null; rest: string } {
+  // "1번 ③", "1. 92", "1) 서술: …", "1 ③", "1③"
+  const m =
+    line.match(/^(\d{1,3})\s*(?:번|[.)．])\s*(.*)$/) ??
+    line.match(/^(\d{1,3})\s+(.+)$/) ??
+    line.match(/^(\d{1,3})(?=[①②③④⑤])(.*)$/)
+  if (m) return { no: Number(m[1]), rest: m[2].trim() }
+  return { no: null, rest: line }
+}
+
+/** 단답형 정답 나누기: 쉼표·/·|·"또는". 단, 1,000처럼 숫자 속 쉼표는 그대로 */
+export function splitAnswers(s: string): string[] {
+  const SLASH = '\u0000' // 분수(1/2) 속 /를 잠깐 숨겨요
+  return s
+    .replace(/(\d)\/(\d)/g, `$1${SLASH}$2`)
+    .split(/\s*(?:\/|\||또는)\s*|,(?!\d{3}(?!\d))\s*/)
+    .map((x) => x.replaceAll(SLASH, '/').trim())
+    .filter(Boolean)
+}
+
+/** "모범답안 기준: … 문제: … 해설: … 힌트: …" → 이름표별로 나누기 */
+function splitLabels(s: string): { head: string; 기준: string; 문제: string; 해설: string; 힌트: string; 힌트2: string; 힌트3: string; 유형: string; 학습지: string; 칸: string } {
+  const out = { head: '', 기준: '', 문제: '', 해설: '', 힌트: '', 힌트2: '', 힌트3: '', 유형: '', 학습지: '', 칸: '' }
+  // "칸:"은 "빈칸:"처럼 낱말 속에 있으면 이름표로 보지 않아요
+  const parts = s.split(/\s*(기준|문제|해설|힌트[1-3]?|유형|학습지|(?<![가-힣])칸)\s*[:：]\s*/)
+  out.head = parts[0].trim()
+  for (let i = 1; i < parts.length; i += 2) {
+    const key = (parts[i] === '힌트1' ? '힌트' : parts[i]) as '기준' | '문제' | '해설' | '힌트' | '힌트2' | '힌트3' | '유형' | '학습지' | '칸'
+    out[key] = [out[key], (parts[i + 1] ?? '').trim()].filter(Boolean).join(' ')
+  }
+  return out
+}
+
+export function parseQuickInput(text: string): ParseResult {
+  const questions: ParsedQuestion[] = []
+  const errors: ParseResult['errors'] = []
+  const warnings: string[] = []
+
+  const lines = text.split(/\r?\n/)
+  // 다른 줄에 번호를 붙였다면, 숫자만 있는 줄("10")은 정답이 빠진 번호로 봐요
+  const usesNumbers = lines.some((l) => splitNumber(l.trim()).no != null)
+
+  // "# ⚠️ …" 메모: 정답지가 없다는 메모면 모든 문제, 아니면 바로 아래 문제를 "확인 필요"로 표시해요
+  let pendingNote: string | null = null
+  let allNeedCheck: string | null = null
+
+  lines.forEach((raw, idx) => {
+    const lineNo = idx + 1
+    const line = raw.trim()
+    if (line.startsWith('# ⚠️')) {
+      const note = line.replace(/^#\s*⚠️\s*/, '').trim()
+      warnings.push(`⚠️ ${note}`)
+      if (/정답지가 없/.test(note)) allNeedCheck = 'AI가 직접 푼 답이에요'
+      // "5번(학습지 9-(1)) 확인: 이유" → "이유" (학습지 번호 속 괄호도 있어서 ") 확인:"까지 찾아요)
+      else pendingNote = note.replace(/^\d+번(?:\(.*?\))?\s*(?:확인\s*)?[:：]\s*/, '') || note
+      return
+    }
+    if (!line || line.startsWith('#')) return
+
+    const { no, rest } = splitNumber(line)
+    if (!rest || (usesNumbers && no == null && /^\d{1,3}[.)번]?$/.test(line))) {
+      errors.push({ line: lineNo, text: line, message: '번호 뒤에 정답을 적어 주세요.' })
+      return
+    }
+
+    // "해설:", "기준:", "문제:" 이름표 나누기
+    const labels = splitLabels(rest)
+    const body = labels.head
+    const explanation = labels.해설
+
+    const base = {
+      line: lineNo, no, choice: null, accepted: [], model_answer: '', rubric: '', prompt: labels.문제, explanation,
+      hint: labels.힌트, hint2: labels.힌트2, hint3: labels.힌트3, topic: labels.유형.slice(0, 30), label: labels.학습지.slice(0, 20), blanks: labels.칸,
+      checkNote: pendingNote ?? allNeedCheck,
+    }
+    pendingNote = null
+
+    // 서술형
+    const essay = body.match(/^서술형?\s*[:：]?\s*(.*)$/)
+    if (essay) {
+      const model = essay[1].trim()
+      if (!model) {
+        errors.push({ line: lineNo, text: line, message: '서술형은 "서술:" 뒤에 모범답안을 적어 주세요.' })
+        return
+      }
+      questions.push({ ...base, type: 'essay', model_answer: model, rubric: labels.기준 })
+      return
+    }
+
+    // 객관식: ③ 하나, 또는 "객관식 3" / "객 3"
+    const circled = circleIndex(body)
+    const choiceWord = body.match(/^객관식?\s*[:：]?\s*([1-5①②③④⑤])$/)
+    if (circled || choiceWord) {
+      const v = circled ?? circleIndex(choiceWord![1]) ?? Number(choiceWord![1])
+      questions.push({ ...base, type: 'choice', choice: v })
+      return
+    }
+
+    // 나머지는 단답형
+    const accepted = splitAnswers(body.replace(/^단답형?\s*[:：]?\s*/, ''))
+    if (accepted.length === 0) {
+      errors.push({ line: lineNo, text: line, message: '정답을 알아보지 못했어요.' })
+      return
+    }
+    questions.push({ ...base, type: 'short', accepted })
+  })
+
+  // 줄 앞 번호가 건너뛰거나 겹치면 알려 줘요 (그래도 순서는 줄 순서대로)
+  const nos = questions.map((q) => q.no).filter((n): n is number => n != null)
+  for (let i = 1; i < nos.length; i++) {
+    if (nos[i] !== nos[i - 1] + 1) {
+      warnings.push(`번호가 ${nos[i - 1]}번 다음에 ${nos[i]}번이에요. 빠진 문제가 없는지 확인해 주세요.`)
+      break
+    }
+  }
+
+  return { questions, errors, warnings }
+}
