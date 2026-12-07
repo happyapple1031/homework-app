@@ -105,8 +105,18 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
     if (!drafts) return
     const changed = drafts.filter(changedOf)
     if (changed.length === 0) return onClose()
-    setSaving(true)
     setError(null)
+    // 빈칸 수와 정답 조각 수가 맞는지 먼저 봐요 ("다시 채점할까요?"에 답한 뒤에 막히지 않게)
+    for (const d of changed) {
+      if (d.q.type !== 'short' || !d.blanks.trim()) continue
+      const b = parseBlanks(d.blanks)
+      const bad = b ? blanksMismatch(b, d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)) : '빈칸은 개수(2~10)나 이름 2개 이상으로 적어 주세요 (예: 2 또는 (1) (2))'
+      if (bad) {
+        setOpen((o) => new Set(o).add(d.q.id)) // 빈칸 칸이 보이게 펼쳐요
+        return setError(`${d.q.position}번: ${bad}`)
+      }
+    }
+    setSaving(true)
     let regraded = 0
     const keyChanged = changed.some((d) => {
       const o = JSON.parse(d.original)
@@ -115,17 +125,6 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
     if (keyChanged && !(await ask('정답을 바꾸면 학생들이 이미 낸 답을 새 정답으로 다시 채점해요.\n맞았던 답이 틀린 답이 될 수도 있어요. 고칠까요?', { ok: '고치기' }))) {
       setSaving(false)
       return
-    }
-    // 빈칸 수와 정답 조각 수가 맞는지 먼저 봐요
-    for (const d of changed) {
-      if (d.q.type !== 'short' || !d.blanks.trim()) continue
-      const b = parseBlanks(d.blanks)
-      const bad = b ? blanksMismatch(b, d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)) : '빈칸은 개수(2~10)나 이름 2개 이상으로 적어 주세요 (예: 2 또는 (1) (2))'
-      if (bad) {
-        setSaving(false)
-        setOpen((o) => new Set(o).add(d.q.id)) // 빈칸 칸이 보이게 펼쳐요
-        return setError(`${d.q.position}번: ${bad}`)
-      }
     }
     for (const d of changed) {
       const lines = d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)
