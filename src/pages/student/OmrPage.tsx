@@ -187,6 +187,8 @@ export default function OmrPage() {
     const c = cellOf(q)
     return !(c.attempts > 0 || c.photo)
   })
+  // 막 시작했을 때 [1번]~[12번]이 다 떠서 어수선하지 않게: 남은 게 6개 이하거나 절반 넘게 냈을 때만 보여요
+  const showLeft = leftQs.length <= 6 || answeredCount * 2 >= questions.length
   // [아직 안 낸 문제]를 누르면 그 문제로 가서 잠깐 반짝여요
   const [jumpTo, setJumpTo] = useState<string | null>(null)
   const goTo = (qid: string) => {
@@ -386,7 +388,7 @@ export default function OmrPage() {
             <>
               <p className="text-xl text-ink-soft">모든 문제에 답을 내면 누를 수 있어요 ({answeredCount}/{questions.length})</p>
               {/* 아직 안 낸 문제: 누르면 그 문제로 가요 */}
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              {showLeft && <div className="flex flex-wrap items-center justify-center gap-2">
                 <span className="text-lg font-bold">아직 안 낸 문제</span>
                 {leftQs.slice(0, 12).map((q) => (
                   <button
@@ -398,7 +400,7 @@ export default function OmrPage() {
                   </button>
                 ))}
                 {leftQs.length > 12 && <span className="text-lg text-ink-soft">외 {leftQs.length - 12}문제</span>}
-              </div>
+              </div>}
             </>
           )}
         </div>
