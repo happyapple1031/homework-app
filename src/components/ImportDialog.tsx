@@ -391,7 +391,8 @@ function PastPicker({ onInsert }: { onInsert: (d: Draft[]) => void }) {
           <p>불러오는 중...</p>
         ) : (
           <>
-            <ul className="flex flex-col divide-y divide-sky-light rounded-xl border border-line-soft">
+            {/* 목록만 안에서 넘겨 보고, 고르기·넣기 줄은 늘 보이게 (문제가 20개여도 버튼을 찾으러 내려가지 않게) */}
+            <ul className="flex max-h-[50vh] flex-col divide-y divide-sky-light overflow-y-auto rounded-xl border border-line-soft">
               {drafts.map((d, i) => (
                 <li key={d.key}>
                   {/* 무슨 문제인지 알아보게: 문제 글·그림·학습지 번호를 먼저, 정답은 그 아래 */}
@@ -416,19 +417,37 @@ function PastPicker({ onInsert }: { onInsert: (d: Draft[]) => void }) {
                         {d.label.trim() && <span className="rounded-full bg-white border border-line-soft px-2">📄 학습지 {d.label.trim()}</span>}
                         {d.topic && <span className="rounded-full bg-sky-light px-2">🏷 {d.topic}</span>}
                       </div>
-                      {d.prompt.trim() ? (
-                        <p className="text-base text-ink line-clamp-2 break-keep">{d.prompt.trim()}</p>
-                      ) : !d.promptImage ? (
-                        <p className="text-ink-soft">(문제 글 없음)</p>
-                      ) : null}
+                      {d.prompt.trim() && <p className="text-base text-ink line-clamp-2 break-keep">{d.prompt.trim()}</p>}
                       {d.promptImage && <img src={sheetUrl(d.promptImage)} alt="문제 그림" className="max-h-16 max-w-full self-start rounded border border-line-soft bg-white object-contain" />}
-                      <p className="truncate text-ink-soft">{d.type === 'choice' ? answerSummary(d) : `${d.type === 'essay' ? '모범답안' : '정답'} ${answerSummary(d)}`}</p>
+                      {/* 문제 글·그림이 없으면 정답이 그 문제를 알아보는 단서라 진하게 */}
+                      <p className={`truncate ${d.prompt.trim() || d.promptImage ? 'text-ink-soft' : 'text-base text-ink'}`}>
+                        {d.type === 'choice' ? answerSummary(d) : `${d.type === 'essay' ? '모범답안' : '정답'} ${answerSummary(d)}`}
+                      </p>
                     </div>
                   </label>
                 </li>
               ))}
             </ul>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sm">
+                <button
+                  type="button"
+                  onClick={() => setChecked(new Set(drafts.map((d) => d.key)))}
+                  disabled={checked.size === drafts.length}
+                  className="rounded-xl border border-line px-3 py-1.5 disabled:opacity-40"
+                >
+                  모두 고르기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChecked(new Set())}
+                  disabled={checked.size === 0}
+                  className="rounded-xl border border-line px-3 py-1.5 disabled:opacity-40"
+                >
+                  모두 빼기
+                </button>
+                <span className="text-ink-soft">{drafts.length}문제 중 {checked.size}개</span>
+              </div>
               <button
                 disabled={checked.size === 0}
                 onClick={() => onInsert(drafts.filter((d) => checked.has(d.key)))}
