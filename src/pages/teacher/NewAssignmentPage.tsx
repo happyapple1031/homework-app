@@ -305,6 +305,9 @@ export default function NewAssignmentPage() {
           <h2 className="text-xl font-bold">③ 문제 목록 <span className="text-base font-normal text-ink-soft">· {drafts.length}문제</span></h2>
           {drafts.length > 0 && <span className="text-sm text-ink-soft">한 줄을 누르면 펼쳐서 고쳐요 · ↑↓로 순서 바꾸기</span>}
         </div>
+        {drafts.length > 0 && sheetPages.length === 0 && (
+          <p className="text-sm text-ink-soft">✂️ 잘라 넣기(문제지에서 그림 오려 붙이기)는 <b>② 문제지 사진</b>을 넣으면 쓸 수 있어요.</p>
+        )}
 
         {drafts.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-line bg-white p-6 text-center text-ink-soft">

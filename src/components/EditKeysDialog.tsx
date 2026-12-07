@@ -191,7 +191,10 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
           <p>{error ?? '불러오는 중...'}</p>
         ) : (
           <>
-            <div className="-mt-2 flex justify-end">
+            <div className="-mt-2 flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1">
+              {sheetPages.length === 0 && open.size > 0 && (
+                <span className="mr-auto text-sm text-ink-soft">✂️ 잘라 넣기는 현황판 ⋯ → 📄 문제지 사진을 넣으면 쓸 수 있어요</span>
+              )}
               <button
                 onClick={() => setOpen(open.size === drafts.length ? new Set() : new Set(drafts.map((d) => d.q.id)))}
                 className="text-sm text-ink-soft underline"

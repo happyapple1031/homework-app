@@ -54,14 +54,15 @@ export default function PromptFields({ text, image, sheetPages, onChange }: {
                 ✂️ 문제지에서 잘라 넣기
               </button>
             ) : (
-              // 기능이 있다는 걸 알 수 있게 흐리게 보여 줘요
+              // 기능이 있다는 걸 알 수 있게 짧게 흐리게만 보여 줘요. 까닭은 목록 위에 한 번만 적어요 (문제마다 같은 글이 늘어나지 않게)
               <button
                 type="button"
                 disabled
                 className="cursor-not-allowed rounded-xl border border-dashed border-line bg-white px-3 py-1.5 text-sm text-ink-soft opacity-70"
-                title="문제지 사진을 먼저 넣으면 여기서 잘라 넣을 수 있어요 (새 과제: ② 문제지 사진 · 현황판: ⋯ → 📄 문제지 사진)"
+                title="문제지 사진을 먼저 넣으면 여기서 잘라 넣을 수 있어요"
+                aria-label="잘라 넣기 (문제지 사진을 먼저 넣어야 해요)"
               >
-                ✂️ 잘라 넣기 <span className="font-normal">(문제지 사진을 먼저 넣어요)</span>
+                ✂️ 잘라 넣기
               </button>
             )}
             <label className={`rounded-xl border border-dashed border-line bg-white px-3 py-1.5 text-sm text-accent ${busy ? 'opacity-50' : 'cursor-pointer'}`}>
