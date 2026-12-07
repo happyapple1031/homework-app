@@ -5,7 +5,7 @@ import { parseQuickInput } from '../lib/quickInput'
 import { analyzeWorksheet, toQuickInputText, type SplitMode } from '../lib/worksheet'
 import { CIRCLED, TYPE_LABEL } from '../lib/types'
 import { answerSummary, draftFromParsed, draftFromStored, type Draft } from '../lib/drafts'
-import { sheetUrl } from '../lib/sheet'
+import { sheetUrl, uploadSheetFiles } from '../lib/sheet'
 
 export type ImportMode = 'photo' | 'text' | 'past'
 
@@ -39,9 +39,10 @@ export default function ImportDialog(props: {
   whereLabel: string // 예: "맨 뒤에" / "3번 앞에"
   onInsert: (drafts: Draft[]) => void
   onTitle?: (title: string) => void
+  onSheetPages?: (paths: string[]) => void // AI가 읽은 사진을 ② 문제지 사진에도 넣을 때
   onClose: () => void
 }) {
-  const { initialMode, whereLabel, onInsert, onTitle, onClose } = props
+  const { initialMode, whereLabel, onInsert, onTitle, onSheetPages, onClose } = props
   const [mode, setMode] = useState<ImportMode>(initialMode)
 
   useEffect(() => {
@@ -75,7 +76,7 @@ export default function ImportDialog(props: {
         {mode === 'past' ? (
           <PastPicker onInsert={onInsert} />
         ) : (
-          <TextImport key={mode} fromPhoto={mode === 'photo'} onInsert={onInsert} onTitle={onTitle} />
+          <TextImport key={mode} fromPhoto={mode === 'photo'} onInsert={onInsert} onTitle={onTitle} onSheetPages={onSheetPages} />
         )}
       </div>
     </div>
@@ -83,7 +84,12 @@ export default function ImportDialog(props: {
 }
 
 // ---------- 한 줄 입력 (사진 분석 결과도 여기서 확인·고쳐요) ----------
-function TextImport({ fromPhoto, onInsert, onTitle }: { fromPhoto: boolean; onInsert: (d: Draft[]) => void; onTitle?: (t: string) => void }) {
+function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
+  fromPhoto: boolean
+  onInsert: (d: Draft[]) => void
+  onTitle?: (t: string) => void
+  onSheetPages?: (paths: string[]) => void
+}) {
   const [text, setText] = useState('')
   const result = useMemo(() => parseQuickInput(text), [text])
   const ready = result.questions.length > 0 && result.errors.length === 0
@@ -95,6 +101,29 @@ function TextImport({ fromPhoto, onInsert, onTitle }: { fromPhoto: boolean; onIn
   const [analyzing, setAnalyzing] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
   const [analyzed, setAnalyzed] = useState(false)
+  // AI가 읽은 사진: ② 문제지 사진에도 넣을 것만 골라요 (정답지가 섞일 수 있어서 처음엔 안 골라 둬요)
+  const [readFiles, setReadFiles] = useState<File[]>([])
+  const [toSheet, setToSheet] = useState<Set<number>>(new Set())
+  const [uploading, setUploading] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+
+  async function insert() {
+    const drafts = result.questions.map((q) => draftFromParsed(q, fromPhoto ? 'photo' : 'text'))
+    const picked = readFiles.filter((_, i) => toSheet.has(i))
+    if (picked.length && onSheetPages) {
+      setUploadError(null)
+      setUploading('문제지 사진 올리는 중...')
+      try {
+        onSheetPages(await uploadSheetFiles(picked, setUploading))
+      } catch (e) {
+        setUploadError(friendly(e))
+        setUploading(null)
+        return
+      }
+      setUploading(null)
+    }
+    onInsert(drafts)
+  }
 
   async function analyze(files: File[]) {
     if (files.length === 0) return
@@ -108,6 +137,8 @@ function TextImport({ fromPhoto, onInsert, onTitle }: { fromPhoto: boolean; onIn
       if (r.questions.length === 0) throw new Error('문제를 찾지 못했어요. 더 밝고 반듯하게 찍어 보세요.')
       setText(toQuickInputText(r))
       setAnalyzed(true)
+      setReadFiles(files)
+      setToSheet(new Set())
       if (r.title) onTitle?.(r.title)
     } catch (e) {
       setAiError(String((e as Error)?.message ?? e))
@@ -248,17 +279,65 @@ function TextImport({ fromPhoto, onInsert, onTitle }: { fromPhoto: boolean; onIn
             </div>
           )}
 
+          {fromPhoto && onSheetPages && readFiles.length > 0 && (
+            <SheetPick files={readFiles} picked={toSheet} onChange={setToSheet} disabled={uploading !== null} />
+          )}
+          {uploadError && <p className="text-sm font-bold text-wrong">⚠️ {uploadError}</p>}
+
           <div className="flex justify-end">
             <button
-              disabled={!ready}
-              onClick={() => onInsert(result.questions.map((q) => draftFromParsed(q, fromPhoto ? 'photo' : 'text')))}
+              disabled={!ready || uploading !== null}
+              onClick={insert}
               className="rounded-xl bg-accent px-5 py-2 font-bold text-white disabled:opacity-40"
             >
-              문제 {result.questions.length || ''}개 넣기
+              {uploading ?? `문제 ${result.questions.length || ''}개 넣기${toSheet.size ? ` + 문제지 사진 ${toSheet.size}개` : ''}`}
             </button>
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+// ---------- AI가 읽은 사진 중 ② 문제지 사진에도 넣을 것 고르기 ----------
+function SheetPick({ files, picked, onChange, disabled }: {
+  files: File[]
+  picked: Set<number>
+  onChange: (s: Set<number>) => void
+  disabled: boolean
+}) {
+  const urls = useMemo(() => files.map((f) => (f.type.startsWith('image/') ? URL.createObjectURL(f) : null)), [files])
+  useEffect(() => () => urls.forEach((u) => u && URL.revokeObjectURL(u)), [urls])
+  const toggle = (i: number) => {
+    const n = new Set(picked)
+    if (n.has(i)) n.delete(i)
+    else n.add(i)
+    onChange(n)
+  }
+  return (
+    <div className="rounded-xl border border-line-soft bg-sky-light/30 p-3 flex flex-col gap-2">
+      <p className="text-sm">
+        <b>태블릿으로 풀 때</b>는 이 사진을 <b>② 문제지 사진</b>에도 넣을 수 있어요 (다시 올리지 않아도 돼요).
+        <span className="text-ink-soft"> 학생에게 보이니 <b>정답지는 고르지 마세요</b>. 종이로 풀면 고르지 않아요.</span>
+      </p>
+      <ul className="flex flex-wrap gap-2">
+        {files.map((f, i) => (
+          <li key={i}>
+            <label className={`flex w-28 flex-col items-center gap-1 rounded-xl border-2 bg-white p-1.5 text-sm ${picked.has(i) ? 'border-accent' : 'border-line-soft'} ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
+              {urls[i] ? (
+                <img src={urls[i]!} alt={f.name} className="h-28 w-auto max-w-full rounded border border-line-soft object-contain" />
+              ) : (
+                <span className="flex h-28 w-full items-center justify-center rounded border border-line-soft text-3xl" aria-hidden>📄</span>
+              )}
+              <span className="w-full truncate text-center text-ink-soft" title={f.name}>{f.name}</span>
+              <span className="flex items-center gap-1 font-bold">
+                <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} disabled={disabled} />
+                ②에 넣기
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

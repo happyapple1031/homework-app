@@ -394,6 +394,7 @@ export default function NewAssignmentPage() {
             setError(null)
           }}
           onTitle={(t) => setTitle((cur) => cur.trim() || t)}
+          onSheetPages={(paths) => changeSheet([...sheetPages, ...paths])}
           onClose={() => setImporting(null)}
         />
       )}
