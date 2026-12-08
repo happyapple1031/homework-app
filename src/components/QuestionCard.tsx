@@ -6,6 +6,7 @@ import { CIRCLED, TYPE_LABEL, explanationImageUrl, type QType } from '../lib/typ
 import { SOURCE_LABEL, answerSummary, isNumeric, missingOf, type Draft } from '../lib/drafts'
 import HintFields from './HintFields'
 import PromptFields from './PromptFields'
+import { sheetUrl } from '../lib/sheet'
 
 const Req = () => (
   <span className="text-wrong font-bold" aria-label="필수">
@@ -31,6 +32,8 @@ export default function QuestionCard(props: {
   const summary = answerSummary(d)
   // 정답 칸을 고치면 "확인 필요"는 풀어요
   const changeAnswer = (patch: Partial<Draft>) => onChange({ ...patch, checkNote: null })
+  // AI가 저절로 자른 그림(선생님이 아직 바꾸지 않음): 접힌 줄에서도 작게 보여 줘서 펼치지 않고 훑어볼 수 있게
+  const autoImg = !!d.promptImage && d.autoImage === d.promptImage
 
   const tone = d.checkNote
     ? 'border-help bg-help/10'
@@ -55,7 +58,11 @@ export default function QuestionCard(props: {
           <span className={`flex-1 min-w-[120px] truncate ${summary ? '' : 'text-wrong'}`}>
             {summary || missing}
           </span>
-          {(d.prompt.trim() || d.promptImage) && <span className="text-sm text-ink-soft" title="학생 화면에 문제가 보여요">{d.promptImage ? '🖼' : '📝'} 문제</span>}
+          {autoImg ? (
+            <span className="flex items-center gap-1 text-sm text-ink-soft" title="AI가 저절로 자른 그림이에요. 이상하면 펼쳐서 다시 잘라요">
+              🤖<img src={sheetUrl(d.promptImage!)} alt={`${no}번 AI가 자른 그림`} className="h-10 max-w-[120px] rounded border border-line-soft bg-white object-contain" />
+            </span>
+          ) : (d.prompt.trim() || d.promptImage) && <span className="text-sm text-ink-soft" title="학생 화면에 문제가 보여요">{d.promptImage ? '🖼' : '📝'} 문제</span>}
           {d.label.trim() && <span className="rounded-full bg-sky-light px-2 py-0.5 text-sm">📄 학습지 {d.label.trim()}</span>}
           {d.topic && <span className="rounded-full bg-sky-light px-2 py-0.5 text-sm">🏷 {d.topic}</span>}
           {d.hint.trim() && <span className="text-sm text-ink-soft" title="힌트 있음">💡{[d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length > 1 ? [d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length : ''}</span>}
@@ -93,7 +100,7 @@ export default function QuestionCard(props: {
             </span>
           </div>
 
-          <PromptFields text={d.prompt} image={d.promptImage} sheetPages={sheetPages} onChange={onChange} />
+          <PromptFields text={d.prompt} image={d.promptImage} sheetPages={sheetPages} onChange={onChange} auto={autoImg} />
 
           {d.type === 'choice' && (
             <div className="flex items-center gap-2">

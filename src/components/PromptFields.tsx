@@ -5,10 +5,11 @@ import { cropSheet, sheetUrl, uploadPromptImage } from '../lib/sheet'
 
 // 학생에게 보일 문제: 글 + (있으면) 그림. 과제 만들기·정답 고치기에서 같이 써요 (019 SQL)
 //  - 그림은 문제지 사진에서 네모로 잘라 넣거나(✂️), 사진을 따로 골라 넣어요
-export default function PromptFields({ text, image, sheetPages, onChange }: {
+export default function PromptFields({ text, image, sheetPages, onChange, auto = false }: {
   text: string
   image: string | null
   sheetPages: string[]
+  auto?: boolean // AI 위치로 저절로 자른 그림이면 "확인해 주세요"
   onChange: (patch: { prompt?: string; promptImage?: string | null }) => void
 }) {
   const [cropping, setCropping] = useState(false)
@@ -45,7 +46,17 @@ export default function PromptFields({ text, image, sheetPages, onChange }: {
         {image ? (
           <>
             <img src={sheetUrl(image)} alt="문제 그림" className="max-h-32 rounded-lg border border-line-soft bg-white" />
-            <button type="button" onClick={() => onChange({ promptImage: null })} className="text-sm text-ink-soft underline">그림 빼기</button>
+            <div className="flex flex-col items-start gap-1.5">
+              {auto && <span className="text-sm font-bold">🤖 AI가 저절로 자른 그림이에요. 문제가 잘렸거나 다른 문제가 섞였으면 다시 잘라 주세요.</span>}
+              <span className="flex flex-wrap items-center gap-3">
+                {sheetPages.length > 0 && (
+                  <button type="button" onClick={() => setCropping(true)} disabled={busy} className="rounded-xl border border-dashed border-accent bg-white px-3 py-1.5 text-sm font-bold text-accent">
+                    ✂️ 다시 자르기
+                  </button>
+                )}
+                <button type="button" onClick={() => onChange({ promptImage: null })} className="text-sm text-ink-soft underline">그림 빼기</button>
+              </span>
+            </div>
           </>
         ) : (
           <>
@@ -171,8 +182,9 @@ function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () =
       </div>
       {error && <p className="px-3 pb-2 font-bold text-help">{error}</p>}
       <div className="flex-1 overflow-auto px-3 pb-3">
-        <div className="relative mx-auto w-fit select-none touch-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-          <img ref={imgRef} crossOrigin="anonymous" src={sheetUrl(pages[page])} alt={`문제지 ${page + 1}쪽`} draggable={false} className="block max-w-full bg-white" style={{ maxWidth: 'min(100%, 1100px)' }} />
+        {/* 폭 제한은 감싸는 상자에 둬요. 그림에 두면 넓은 화면에서 상자만 넓어져 네모가 실제 자르는 곳보다 크게 그려졌어요 (12/8) */}
+        <div className="relative mx-auto w-fit select-none touch-none" style={{ maxWidth: 'min(100%, 1100px)' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <img ref={imgRef} crossOrigin="anonymous" src={sheetUrl(pages[page])} alt={`문제지 ${page + 1}쪽`} draggable={false} className="block max-w-full bg-white" />
           {rect && (
             <div
               className="pointer-events-none absolute border-4 border-help bg-help/15"

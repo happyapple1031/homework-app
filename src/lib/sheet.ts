@@ -58,24 +58,32 @@ async function pdfToJpegs(file: File, onProgress?: (msg: string) => void): Promi
 
 /** 고른 파일들(사진·PDF)을 올리고 경로들을 순서대로 돌려줘요 */
 export async function uploadSheetFiles(files: File[], onProgress?: (msg: string) => void): Promise<string[]> {
+  return (await uploadSheetFilesByFile(files, onProgress)).flat()
+}
+
+/** 위와 같지만 파일마다 나눠서 돌려줘요: [파일][쪽] = 경로 (AI가 알려 준 "몇 번째 파일 몇 쪽"에 맞춰 자를 때) */
+export async function uploadSheetFilesByFile(files: File[], onProgress?: (msg: string) => void): Promise<string[][]> {
   const uid = await myUid()
-  const paths: string[] = []
+  const out: string[][] = []
+  let count = 0
   for (const file of files) {
+    const paths: string[] = []
+    out.push(paths)
     if (file.size === 0) throw new Error(`${file.name}: 파일 내용이 비어서 들어왔어요. 크롬·엣지 같은 보통 브라우저에서 다시 올려 주세요.`)
     const name = file.name.toLowerCase()
     if (file.type === 'application/pdf' || name.endsWith('.pdf')) {
       for (const blob of await pdfToJpegs(file, onProgress)) {
-        onProgress?.(`올리는 중... (${paths.length + 1}장)`)
+        onProgress?.(`올리는 중... (${++count}장)`)
         paths.push(await uploadJpeg(uid, blob))
       }
     } else if (file.type.startsWith('image/')) {
-      onProgress?.(`올리는 중... (${paths.length + 1}장)`)
+      onProgress?.(`올리는 중... (${++count}장)`)
       paths.push(await uploadJpeg(uid, await downscale(file, MAX_SIDE, 0.85)))
     } else {
       throw new Error(`${file.name}: 사진이나 PDF만 올릴 수 있어요`)
     }
   }
-  return paths
+  return out
 }
 
 /**
@@ -105,12 +113,37 @@ export async function uploadPromptImage(blob: Blob): Promise<string> {
   return path
 }
 
-/** 문제지 사진에서 네모 부분만 잘라 JPEG로 (rect는 원본 픽셀 기준) */
-export async function cropSheet(path: string, rect: { x: number; y: number; w: number; h: number }): Promise<Blob> {
+type Rect = { x: number; y: number; w: number; h: number }
+
+/** 문제지 사진 불러오기 (잘라 그릴 수 있게) */
+export async function loadSheetImage(path: string): Promise<HTMLImageElement> {
   const img = new Image()
   img.crossOrigin = 'anonymous' // 공개 저장소라 잘라 그려도 돼요
   img.src = sheetUrl(path)
   await img.decode()
+  return img
+}
+
+/**
+ * AI가 알려 준 네모 [ymin, xmin, ymax, xmax] (쪽 전체 = 0~1000) → 원본 픽셀 네모.
+ * 위치가 조금 어긋나도 문제가 잘리지 않게 둘레를 pad(0~1000 기준)만큼 넉넉하게 잡아요
+ */
+export function boxToRect(box: number[], W: number, H: number, pad = 20): Rect {
+  const [y0, x0, y1, x1] = box
+  const cl = (v: number) => Math.min(1000, Math.max(0, v))
+  const left = (cl(x0 - pad) / 1000) * W
+  const top = (cl(y0 - pad) / 1000) * H
+  const right = (cl(x1 + pad) / 1000) * W
+  const bottom = (cl(y1 + pad) / 1000) * H
+  return { x: left, y: top, w: right - left, h: bottom - top }
+}
+
+/** 문제지 사진에서 네모 부분만 잘라 JPEG로 (rect는 원본 픽셀 기준) */
+export async function cropSheet(path: string, rect: Rect): Promise<Blob> {
+  return cropImage(await loadSheetImage(path), rect)
+}
+
+export function cropImage(img: HTMLImageElement, rect: Rect): Promise<Blob> {
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(rect.w))
   canvas.height = Math.max(1, Math.round(rect.h))

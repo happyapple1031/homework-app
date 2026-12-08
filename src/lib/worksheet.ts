@@ -25,6 +25,10 @@ type AiQuestion = {
   work?: string // AI가 답 쓰기 전에 쓴 풀이
   choices?: number[] // 모두 고르기의 정답 번호들
   blanks?: string[] // 빈칸 이름들 (이름 없는 칸은 ""). 2개 이상이면 학생 화면에 답 칸이 여러 개
+  // 문제 위치 (12/8 함수를 다시 붙여 넣기 전에는 없어요): 몇 번째 파일(0부터)·몇 쪽(0부터)의 어느 네모인지
+  file?: number | null
+  page?: number | null
+  box?: number[] | null // [ymin, xmin, ymax, xmax], 쪽 전체 = 0~1000
 }
 /** 나누는 방법: number = 학습지 번호 하나가 한 문제(기본), blank = 빈칸마다 한 문제 */
 export type SplitMode = 'number' | 'blank'

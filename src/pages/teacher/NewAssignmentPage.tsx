@@ -308,6 +308,14 @@ export default function NewAssignmentPage() {
         {drafts.length > 0 && sheetPages.length === 0 && (
           <p className="text-sm text-ink-soft">✂️ 잘라 넣기(문제지에서 그림 오려 붙이기)는 <b>② 문제지 사진</b>을 넣으면 쓸 수 있어요.</p>
         )}
+        {(() => {
+          const autoCount = drafts.filter((d) => d.promptImage && d.autoImage === d.promptImage).length
+          return autoCount > 0 ? (
+            <p className="rounded-xl bg-sky-light/60 px-3 py-2 text-sm">
+              🤖 AI가 <b>{autoCount}문제</b> 그림을 저절로 잘라 넣었어요. 줄 옆 작은 그림을 훑어보고, <b>잘렸거나 다른 문제가 섞인 것만</b> 펼쳐서 [✂️ 다시 자르기]를 눌러요.
+            </p>
+          ) : null
+        })()}
 
         {drafts.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-line bg-white p-6 text-center text-ink-soft">

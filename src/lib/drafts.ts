@@ -12,6 +12,7 @@ export type Draft = {
   numericOverride: boolean | null // null이면 자동
   prompt: string // 문제 글: 학생 화면 답 칸 위에 보여요(019). 서술형은 AI 채점에도 써요
   promptImage: string | null // 문제 그림 (문제지에서 잘라 넣기)
+  autoImage?: string | null // AI 위치로 저절로 자른 그림이면 그 경로 (promptImage와 같을 때만 "🤖 확인해 주세요" 표시)
   model_answer: string
   rubric: string
   explanation: string

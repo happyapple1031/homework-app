@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { friendly } from '../lib/errors'
 import { parseQuickInput } from '../lib/quickInput'
-import { analyzeWorksheet, toQuickInputText, type SplitMode } from '../lib/worksheet'
+import { analyzeWorksheet, toQuickInputText, type SplitMode, type WorksheetResult } from '../lib/worksheet'
 import { CIRCLED, TYPE_LABEL } from '../lib/types'
 import { answerSummary, draftFromParsed, draftFromStored, type Draft } from '../lib/drafts'
-import { sheetUrl, uploadSheetFiles } from '../lib/sheet'
+import { sheetUrl, uploadSheetFilesByFile } from '../lib/sheet'
+import { autoCropDrafts, placementsFor } from '../lib/autoCrop'
 
 export type ImportMode = 'photo' | 'text' | 'past'
 
@@ -103,18 +104,26 @@ function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
   const [analyzed, setAnalyzed] = useState(false)
   // AI가 읽은 사진: ② 문제지 사진에도 넣을 것만 골라요 (정답지가 섞일 수 있어서 처음엔 안 골라 둬요)
   const [readFiles, setReadFiles] = useState<File[]>([])
+  const [aiResult, setAiResult] = useState<WorksheetResult | null>(null) // 문제 위치로 그림을 자를 때 써요
   const [toSheet, setToSheet] = useState<Set<number>>(new Set())
   const [uploading, setUploading] = useState<string | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
 
   async function insert() {
     const drafts = result.questions.map((q) => draftFromParsed(q, fromPhoto ? 'photo' : 'text'))
-    const picked = readFiles.filter((_, i) => toSheet.has(i))
-    if (picked.length && onSheetPages) {
+    const pickedIdx = readFiles.map((_, i) => i).filter((i) => toSheet.has(i))
+    if (pickedIdx.length && onSheetPages) {
       setUploadError(null)
       setUploading('문제지 사진 올리는 중...')
       try {
-        onSheetPages(await uploadSheetFiles(picked, setUploading))
+        const byFile = await uploadSheetFilesByFile(pickedIdx.map((i) => readFiles[i]), setUploading)
+        onSheetPages(byFile.flat())
+        // AI가 알려 준 위치로 문제마다 그림을 잘라 넣어요 (②에 넣은 파일에 있는 문제만)
+        if (aiResult) {
+          const pagesByFile = new Map(pickedIdx.map((fi, k) => [fi, byFile[k]] as const))
+          const placements = placementsFor(result.questions.map((q) => q.no), aiResult.questions)
+          await autoCropDrafts(drafts, placements, pagesByFile, setUploading)
+        }
       } catch (e) {
         setUploadError(friendly(e))
         setUploading(null)
@@ -138,6 +147,7 @@ function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
       setText(toQuickInputText(r))
       setAnalyzed(true)
       setReadFiles(files)
+      setAiResult(r)
       setToSheet(new Set())
       if (r.title) onTitle?.(r.title)
     } catch (e) {
@@ -280,7 +290,7 @@ function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
           )}
 
           {fromPhoto && onSheetPages && readFiles.length > 0 && (
-            <SheetPick files={readFiles} picked={toSheet} onChange={setToSheet} disabled={uploading !== null} />
+            <SheetPick files={readFiles} picked={toSheet} onChange={setToSheet} disabled={uploading !== null} canCrop={!!aiResult?.questions.some((q) => q.box)} />
           )}
           {uploadError && <p className="text-sm font-bold text-wrong">⚠️ {uploadError}</p>}
 
@@ -300,11 +310,12 @@ function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
 }
 
 // ---------- AI가 읽은 사진 중 ② 문제지 사진에도 넣을 것 고르기 ----------
-function SheetPick({ files, picked, onChange, disabled }: {
+function SheetPick({ files, picked, onChange, disabled, canCrop }: {
   files: File[]
   picked: Set<number>
   onChange: (s: Set<number>) => void
   disabled: boolean
+  canCrop: boolean // AI가 문제 위치를 알려 줬으면 문제마다 그림도 잘라 넣어요
 }) {
   const urls = useMemo(() => files.map((f) => (f.type.startsWith('image/') ? URL.createObjectURL(f) : null)), [files])
   useEffect(() => () => urls.forEach((u) => u && URL.revokeObjectURL(u)), [urls])
@@ -319,6 +330,7 @@ function SheetPick({ files, picked, onChange, disabled }: {
       <p className="text-sm">
         <b>태블릿으로 풀 때</b>는 이 사진을 <b>② 문제지 사진</b>에도 넣을 수 있어요 (다시 올리지 않아도 돼요).
         <span className="text-ink-soft"> 학생에게 보이니 <b>정답지는 고르지 마세요</b>. 종이로 풀면 고르지 않아요.</span>
+        {canCrop && <><br />✂️ 넣으면 <b>문제마다 그림도 저절로 잘라</b> 답 칸 위에 넣어 줘요. 넣은 뒤 이상한 것만 다시 잘라요.</>}
       </p>
       <ul className="flex flex-wrap gap-2">
         {files.map((f, i) => (

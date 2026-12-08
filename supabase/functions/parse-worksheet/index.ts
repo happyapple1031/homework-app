@@ -187,12 +187,18 @@ const PROMPT = `당신은 초등학교 3학년 담임교사를 돕는 보조 교
 10. 학생 이름이나 개인정보가 보이면 절대 옮기지 마세요.
 11. topic에는 이 문제가 다루는 개념(문제 유형)을 선생님이 쓰는 말로 짧게(15자 이내) 쓰세요 (예: "받아올림 있는 곱셈", "들이 단위 바꾸기", "중심 문장 찾기").
    - 같은 개념이면 이 학습지 안에서 글자 하나 다르지 않게 똑같은 이름을 쓰세요. (같은 이름끼리 묶어서 어떤 유형을 어려워하는지 봐요)
-   - 너무 잘게 나누지 말고, 학습지 하나에 2~5가지 정도가 되게 하세요.`
+   - 너무 잘게 나누지 말고, 학습지 하나에 2~5가지 정도가 되게 하세요.
+12. 문제 위치 (앱이 문제마다 그림을 잘라 학생 화면에 보여 줘요): 문제지 쪽에 있는 문제마다 file, page, box를 쓰세요.
+   - file: 그 문제가 있는 첨부 파일의 순서(첫 파일이 0). page: 그 파일이 PDF면 몇 번째 쪽인지(첫 쪽이 0), 사진이면 0.
+   - box: 그 쪽에서 이 문제가 차지하는 네모 [ymin, xmin, ymax, xmax]. 쪽 전체를 가로·세로 0~1000으로 본 정수.
+   - 문제 번호부터 발문·식·그림·표·보기·답 쓰는 칸까지 이 문제에 딸린 것을 모두 넣고, 다른 번호의 문제는 넣지 마세요.
+   - 빈칸마다 나눈 문제여도 같은 학습지 번호면 그 번호 전체의 네모를 쓰세요.
+   - 정답지 쪽의 위치는 쓰지 마세요. 위치를 잘 모르겠으면 box를 비우세요.`
 
 // 풀이(work)가 답(answers)보다 먼저 나오게 순서를 정해요. (먼저 풀고 나서 답을 쓰게)
 const QUESTION_PROPS = [
   'no', 'label', 'prompt', 'format', 'work', 'type', 'choice', 'choices', 'answers', 'blanks',
-  'model_answer', 'rubric', 'explanation', 'hints', 'topic', 'needs_check', 'note',
+  'model_answer', 'rubric', 'explanation', 'hints', 'topic', 'needs_check', 'note', 'file', 'page', 'box',
 ]
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -221,6 +227,9 @@ const RESPONSE_SCHEMA = {
           topic: { type: 'STRING' },
           needs_check: { type: 'BOOLEAN' },
           note: { type: 'STRING' },
+          file: { type: 'INTEGER' },
+          page: { type: 'INTEGER' },
+          box: { type: 'ARRAY', items: { type: 'INTEGER' } },
         },
         required: ['no', 'label', 'format', 'work', 'type', 'needs_check'],
         propertyOrdering: QUESTION_PROPS,
@@ -318,7 +327,23 @@ async function analyzeOnce(apiKey: string, model: string, files: InFile[], promp
       topic: String(q.topic ?? '').replace(/\s+/g, ' ').trim().slice(0, 30),
       needs_check: q.needs_check !== false,
       note: String(q.note ?? ''),
+      // 문제 위치 (12/8): 몇 번째 파일·쪽의 어느 네모인지. 이상하면 null (앱이 그 문제는 자르지 않아요)
+      ...cleanBox(q, files.length),
     }
   })
   return { title: String(parsed.title ?? ''), has_answer_key: !!parsed.has_answer_key, questions, model }
+}
+
+// [ymin, xmin, ymax, xmax] (0~1000) 네모가 말이 되는지 보고, 아니면 위치를 비워요
+function cleanBox(q: Record<string, unknown>, fileCount: number) {
+  const none = { file: null, page: null, box: null }
+  const file = Number(q.file ?? 0)
+  const page = Number(q.page ?? 0)
+  if (!Number.isInteger(file) || file < 0 || file >= fileCount || !Number.isInteger(page) || page < 0 || page > 50) return none
+  if (!Array.isArray(q.box) || q.box.length !== 4) return none
+  const b = q.box.map((v) => Math.round(Number(v)))
+  if (b.some((v) => !Number.isFinite(v))) return none
+  const [y0, x0, y1, x1] = b.map((v) => Math.min(1000, Math.max(0, v)))
+  if (y1 - y0 < 10 || x1 - x0 < 10) return none
+  return { file, page, box: [y0, x0, y1, x1] }
 }
