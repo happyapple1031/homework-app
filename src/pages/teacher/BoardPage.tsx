@@ -58,6 +58,7 @@ export default function BoardPage() {
   const [showCode, setShowCode] = useState(false)
   const [editingSheet, setEditingSheet] = useState(false) // 문제지 사진 창
   const [fixing, setFixing] = useState<{ no: number; qid: string } | null>(null) // 서술형 확정 바꾸기 창
+  const [peek, setPeek] = useState<Peek | null>(null) // 촘촘히 보기에서 누른 칸 (태블릿은 마우스를 못 올려서)
   const [editingSubject, setEditingSubject] = useState<string | null>(null) // 과목 바꾸기 창 (null이면 닫힘)
   const refetchTimer = useRef<number | undefined>(undefined)
 
@@ -391,7 +392,7 @@ export default function BoardPage() {
             onClick={toggleDense}
             aria-pressed={dense}
             className={`rounded-xl border px-3 py-1.5 text-sm font-bold ${dense ? 'border-accent bg-ok-bg text-accent-dark' : 'border-line bg-white text-ink-soft'}`}
-            title="칸을 좁게 해서 문제가 많아도 한 화면에 보여요. 칸에는 기호만, 학생이 쓴 답은 넓게 보기에서 보여요"
+            title="칸을 좁게 해서 문제가 많아도 한 화면에 보여요. 칸에는 기호만, 칸을 누르면 글자 설명과 학생이 쓴 답이 보여요"
           >
             {dense ? '▦ 촘촘히 보는 중' : '▦ 촘촘히 보기'}
           </button>
@@ -558,6 +559,7 @@ export default function BoardPage() {
                       q={q}
                       cell={cells.get(cellKey(n, q.id)) ?? emptyCell()}
                       onFix={() => setFixing({ no: n, qid: q.id })}
+                      onPeek={(el, lines) => setPeek((p) => (p?.el === el ? null : { el, title: `${n}번 학생 · ${q.position}번 문제`, lines }))}
                     />
                   ))}
                 </tr>
@@ -566,6 +568,7 @@ export default function BoardPage() {
           </tbody>
         </table>
       </div>
+      {peek && <PeekBox peek={peek} onClose={() => setPeek(null)} />}
       {idleNos.length > 0 && (
         <div className="-mt-2 flex flex-wrap items-center gap-1.5 text-sm">
           <span className="font-bold text-ink-soft mr-1">아직 안 들어옴 {idleNos.length}명</span>
@@ -598,7 +601,56 @@ function medianOf(d: Map<string, number>, questions: Question[]): Map<string, nu
 /** 문제가 이보다 많으면 처음에 촘촘히 보기로 열어요 */
 const DENSE_AFTER = 10
 
-function GridCell({ q, cell, exam = false, showMarks = true, dense = false, onFix }: { q: Question; cell: Cell; exam?: boolean; showMarks?: boolean; dense?: boolean; onFix?: () => void }) {
+type Peek = { el: HTMLElement; title: string; lines: string[] }
+
+/** 촘촘히 보기에서 누른 칸 옆에 뜨는 작은 상자. 바깥을 누르거나 넘기면 닫혀요 */
+function PeekBox({ peek, onClose }: { peek: Peek; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  useEffect(() => {
+    const r = peek.el.getBoundingClientRect()
+    const box = ref.current?.getBoundingClientRect()
+    const w = box?.width ?? 200
+    const h = box?.height ?? 80
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8))
+    // 아래에 자리가 없으면 칸 위에
+    const top = r.bottom + 6 + h > window.innerHeight - 8 ? Math.max(8, r.top - 6 - h) : r.bottom + 6
+    setPos({ left, top })
+  }, [peek])
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (ref.current?.contains(t) || peek.el.contains(t)) return
+      onClose()
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    window.addEventListener('scroll', onClose, true)
+    window.addEventListener('resize', onClose)
+    return () => {
+      document.removeEventListener('pointerdown', down)
+      document.removeEventListener('keydown', key)
+      window.removeEventListener('scroll', onClose, true)
+      window.removeEventListener('resize', onClose)
+    }
+  }, [peek, onClose])
+  return (
+    <div
+      ref={ref}
+      role="status"
+      className="fixed z-40 max-w-[min(280px,90vw)] rounded-xl border border-line bg-white px-3 py-2 text-left shadow-lg"
+      style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: 0 }}
+    >
+      <div className="text-sm font-bold text-ink-soft">{peek.title}</div>
+      {peek.lines.map((l, i) => (
+        <div key={i} className={i === 0 ? 'font-bold' : 'break-all text-lg'}>{l}</div>
+      ))}
+    </div>
+  )
+}
+
+function GridCell({ q, cell, exam = false, showMarks = true, dense = false, onFix, onPeek }: { q: Question; cell: Cell; exam?: boolean; showMarks?: boolean; dense?: boolean; onFix?: () => void; onPeek?: (el: HTMLElement, lines: string[]) => void }) {
   // 서술형 칸은 눌러서 바로 채점해요: 확인 필요면 ○△× 확정, 확정한 칸이면 확정 바꾸기
   const fixable = q.type === 'essay' && (!!cell.verdict || cell.pending) && !!cell.lastPhotoId && !!onFix && !cell.help
   const fixProps = fixable
@@ -606,6 +658,17 @@ function GridCell({ q, cell, exam = false, showMarks = true, dense = false, onFi
     : {}
   const fixCls = fixable ? ' cursor-pointer hover:brightness-95' : ''
   const last = q.type !== 'essay' && cell.lastAnswer != null ? answerText(q.type, cell.lastAnswer) : ''
+  // 촘촘히 보기는 칸에 기호만 있어서, 누르면 글자 설명과 학생이 쓴 답을 보여 줘요
+  const peekProps = (full: string, answer: string) =>
+    dense && !fixable && full && onPeek
+      ? {
+          onClick: (e: React.MouseEvent<HTMLElement>) => onPeek(e.currentTarget, [full, ...(answer ? [`쓴 답: ${answer}`] : [])]),
+          role: 'button',
+          tabIndex: 0,
+          onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPeek(e.currentTarget, [full, ...(answer ? [`쓴 답: ${answer}`] : [])]) } },
+          className: ' cursor-pointer hover:brightness-95',
+        }
+      : null
   let cls = ''
   let label = ''
   if (exam && !cell.help && !(q.type === 'essay' && cell.pending) && (cell.attempts > 0 || cell.photo)) {
@@ -623,8 +686,11 @@ function GridCell({ q, cell, exam = false, showMarks = true, dense = false, onFi
       cls = 'bg-wrong-cell text-wrong-dark font-bold'
       label = '✗'
     }
+    const examFull = showMarks ? ({ '○': '○ 맞음', '△': '△ 확정', '✗': '✗ 틀림' } as Record<string, string>)[label] ?? label : '✓ 답을 냄'
+    const pp = peekProps(examFull, showMarks ? last : '')
+    const { className: ppCls = '', ...ppRest } = pp ?? {}
     return (
-      <td className={`${dense ? 'px-0.5' : 'px-1.5'} py-2 border-l border-line-soft ${cls}${fixCls}`} title={last && showMarks ? `마지막 답: ${last}` : undefined} {...fixProps}>
+      <td className={`${dense ? 'px-0.5' : 'px-1.5'} py-2 border-l border-line-soft ${cls}${fixCls}${ppCls}`} title={last && showMarks ? `마지막 답: ${last}` : undefined} {...fixProps} {...ppRest}>
         <div className="text-lg leading-tight whitespace-nowrap">{label}</div>
         {last && showMarks && !dense && <div className="mt-0.5 text-sm font-normal text-ink truncate max-w-[96px] mx-auto">{last}</div>}
       </td>
@@ -647,19 +713,33 @@ function GridCell({ q, cell, exam = false, showMarks = true, dense = false, onFi
     cls = 'bg-wrong-cell text-wrong-dark font-bold'
     label = q.type === 'essay' ? '✗ 확정' : `✗ ${cell.attempts}`
   }
-  // 촘촘히: 기호만 (○2 = 2번째에 맞힘, ✗3 = 3번 틀림, 글자 설명은 칸을 길게 누르거나 마우스를 올리면)
+  // 촘촘히: 기호만 (○2 = 2번째에 맞힘, ✗3 = 3번 틀림, 글자 설명과 쓴 답은 칸을 누르면 상자로)
   const full = label
   if (dense) label = denseLabel(q, cell, label)
+  const { className: ppCls = '', ...ppRest } = peekProps(full && peekText(q, cell), last) ?? {}
   return (
     <td
-      className={`${dense ? 'px-0.5' : 'px-1.5'} py-2 border-l border-line-soft ${cls}${fixCls}`}
+      className={`${dense ? 'px-0.5' : 'px-1.5'} py-2 border-l border-line-soft ${cls}${fixCls}${ppCls}`}
       title={[dense && full, last && `마지막 답: ${last}`].filter(Boolean).join(' · ') || undefined}
       {...fixProps}
+      {...ppRest}
     >
       <div className={`leading-tight whitespace-nowrap ${dense ? 'text-base' : 'text-lg'}`}>{label}</div>
       {last && !dense && <div className="mt-0.5 text-sm font-normal text-ink truncate max-w-[96px] mx-auto">{last}</div>}
     </td>
   )
+}
+
+/** 촘촘히 보기에서 칸을 눌렀을 때 상자에 쓰는 말 (칸 색 안내와 같은 말로) */
+function peekText(q: Question, cell: Cell): string {
+  if (cell.help) return cell.going ? '🏃 도와주러 가는 중' : '🙋 도움 요청'
+  if (q.type === 'essay' && cell.pending) return '📝 서술형 확인 필요'
+  if (cell.solved) {
+    if (q.type === 'essay') return '○ 정답 (확정)'
+    return (cell.attempts > 1 ? `○ ${cell.attempts}번째에 맞힘` : '○ 한 번에 맞힘') + (cell.assisted ? ' · 💡 힌트·도움을 받고' : '')
+  }
+  if (q.type === 'essay' && cell.verdict === 'partial') return '△ 부분 정답 (확정)'
+  return q.type === 'essay' ? '✗ 오답 (확정)' : `✗ ${cell.attempts}번 틀림`
 }
 
 function denseLabel(q: Question, cell: Cell, label: string): string {
@@ -694,7 +774,7 @@ function Legend() {
         <span className="rounded px-2 py-1 bg-white text-accent font-bold outline-2 -outline-offset-2 outline-dashed outline-accent">📝 서술형 확인 필요</span>
         <span className="rounded px-2 py-1 bg-partial text-ink font-bold">△ 부분 정답 (교사 확정)</span>
         <span className="rounded px-2 py-1 bg-white border border-line-soft">서술형 칸을 누르면 바로 채점(확인 필요)하거나 확정을 바꿔요</span>
-        <span className="rounded px-2 py-1 bg-white border border-line-soft">▦ 촘촘히 보기: ○2 = 2번째에 맞힘 · ✗3 = 3번 틀림. 학생이 쓴 답은 넓게 보기에서 보여요</span>
+        <span className="rounded px-2 py-1 bg-white border border-line-soft">▦ 촘촘히 보기: ○2 = 2번째에 맞힘 · ✗3 = 3번 틀림. 칸을 누르면 글자 설명과 학생이 쓴 답이 보여요</span>
       </div>
     </details>
   )
