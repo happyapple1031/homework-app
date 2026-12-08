@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { friendly } from '../lib/errors'
 import { downscale } from '../lib/image'
 import { cropSheet, sheetUrl, uploadPromptImage } from '../lib/sheet'
@@ -119,6 +119,18 @@ function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () =
   const [error, setError] = useState<string | null>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
+  // 처음엔 한 쪽 전체가 화면에 들어오게 (12/9: 가로 화면에서 절반만 보이고, 태블릿은 문제지가 폭을 다 채워
+  // 손가락을 대면 네모만 그려져서 아래 문제로 내려가기 어려웠어요). [🔍 크게 보기]를 누르면 폭에 맞춰 크게
+  const [big, setBig] = useState(false)
+  const areaRef = useRef<HTMLDivElement>(null)
+  const [areaH, setAreaH] = useState(0)
+  useEffect(() => {
+    const el = areaRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setAreaH(el.clientHeight - 12)) // 아래 여백(pb-3) 빼고
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const rel = (e: React.PointerEvent) => {
     const r = imgRef.current!.getBoundingClientRect()
@@ -175,16 +187,21 @@ function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () =
               {i + 1}쪽
             </button>
           ))}
+        <button type="button" onClick={() => setBig(!big)} aria-pressed={big} className="rounded-xl bg-white/15 px-3 py-1.5">
+          {big ? '📄 한 쪽 전체 보기' : '🔍 크게 보기'}
+        </button>
         <button type="button" onClick={onClose} disabled={busy} className="rounded-xl bg-white/15 px-3 py-1.5">취소</button>
         <button type="button" onClick={confirm} disabled={!okRect || busy} className="rounded-xl bg-accent px-4 py-1.5 font-bold text-white disabled:opacity-40">
           {busy ? '넣는 중...' : '이 부분 넣기'}
         </button>
       </div>
       {error && <p className="px-3 pb-2 font-bold text-help">{error}</p>}
-      <div className="flex-1 overflow-auto px-3 pb-3">
+      {big && <p className="px-3 pb-2 text-sm text-white/80">태블릿에서는 문제지 <b>양옆 빈 곳</b>을 손가락으로 끌어 위아래로 움직여요.</p>}
+      <div ref={areaRef} className="flex-1 min-h-0 overflow-auto px-3 pb-3">
         {/* 폭 제한은 감싸는 상자에 둬요. 그림에 두면 넓은 화면에서 상자만 넓어져 네모가 실제 자르는 곳보다 크게 그려졌어요 (12/8) */}
-        <div className="relative mx-auto w-fit select-none touch-none" style={{ maxWidth: 'min(100%, 1100px)' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-          <img ref={imgRef} crossOrigin="anonymous" src={sheetUrl(pages[page])} alt={`문제지 ${page + 1}쪽`} draggable={false} className="block max-w-full bg-white" />
+        {/* 크게 볼 때는 양옆에 손가락으로 끌어 내릴 빈 곳(48px씩)을 남겨요 */}
+        <div className="relative mx-auto w-fit select-none touch-none" style={{ maxWidth: big ? 'min(calc(100% - 96px), 1100px)' : 'min(100%, 1100px)' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <img ref={imgRef} crossOrigin="anonymous" src={sheetUrl(pages[page])} alt={`문제지 ${page + 1}쪽`} draggable={false} className="block h-auto w-auto max-w-full bg-white" style={!big && areaH > 100 ? { maxHeight: areaH } : undefined} />
           {rect && (
             <div
               className="pointer-events-none absolute border-4 border-help bg-help/15"
