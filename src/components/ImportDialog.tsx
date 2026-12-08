@@ -40,7 +40,7 @@ export default function ImportDialog(props: {
   whereLabel: string // 예: "맨 뒤에" / "3번 앞에"
   onInsert: (drafts: Draft[]) => void
   onTitle?: (title: string) => void
-  onSheetPages?: (paths: string[]) => void // AI가 읽은 사진을 ② 문제지 사진에도 넣을 때
+  onSheetPages?: (paths: string[]) => void // AI가 읽은 사진(또는 지난 과제의 문제지 사진)을 ② 문제지 사진에도 넣을 때
   onClose: () => void
 }) {
   const { initialMode, whereLabel, onInsert, onTitle, onSheetPages, onClose } = props
@@ -75,7 +75,7 @@ export default function ImportDialog(props: {
         </div>
 
         {mode === 'past' ? (
-          <PastPicker onInsert={onInsert} />
+          <PastPicker onInsert={onInsert} onSheetPages={onSheetPages} />
         ) : (
           <TextImport key={mode} fromPhoto={mode === 'photo'} onInsert={onInsert} onTitle={onTitle} onSheetPages={onSheetPages} />
         )}
@@ -355,20 +355,22 @@ function SheetPick({ files, picked, onChange, disabled, canCrop }: {
 }
 
 // ---------- 지난 과제에서 고르기 ----------
-type PastAssignment = { id: string; title: string; created_at: string; classes: { name: string } | null }
+type PastAssignment = { id: string; title: string; created_at: string; classes: { name: string } | null; sheet_pages: string[] | null }
 
-function PastPicker({ onInsert }: { onInsert: (d: Draft[]) => void }) {
+function PastPicker({ onInsert, onSheetPages }: { onInsert: (d: Draft[]) => void; onSheetPages?: (paths: string[]) => void }) {
   const [list, setList] = useState<PastAssignment[] | null>(null)
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<PastAssignment | null>(null)
   const [drafts, setDrafts] = useState<Draft[] | null>(null)
   const [checked, setChecked] = useState<Set<number>>(new Set())
   const [error, setError] = useState<string | null>(null)
+  // 그 과제의 ② 문제지 사진도 같이 가져오기 (12/9): 이미 학생에게 보이던 문제지라 처음부터 골라 둬요
+  const [withSheet, setWithSheet] = useState(true)
 
   useEffect(() => {
     supabase
       .from('assignments')
-      .select('id,title,created_at,classes(name)')
+      .select('id,title,created_at,sheet_pages,classes(name)')
       .order('created_at', { ascending: false })
       .limit(200)
       .then(({ data, error }) => {
@@ -379,6 +381,7 @@ function PastPicker({ onInsert }: { onInsert: (d: Draft[]) => void }) {
 
   async function pick(a: PastAssignment) {
     setPicked(a)
+    setWithSheet(true)
     setDrafts(null)
     const [q, k] = await Promise.all([
       supabase.from('questions').select('*').eq('assignment_id', a.id).order('position'),
@@ -395,6 +398,7 @@ function PastPicker({ onInsert }: { onInsert: (d: Draft[]) => void }) {
   if (!list) return <p>불러오는 중...</p>
 
   if (picked) {
+    const sheetToo = withSheet && !!onSheetPages && (picked.sheet_pages?.length ?? 0) > 0
     return (
       <div className="flex flex-col gap-3">
         <button onClick={() => setPicked(null)} className="self-start text-sm text-ink-soft underline">← 다른 과제 고르기</button>
@@ -440,6 +444,15 @@ function PastPicker({ onInsert }: { onInsert: (d: Draft[]) => void }) {
                 </li>
               ))}
             </ul>
+            {onSheetPages && (picked.sheet_pages?.length ?? 0) > 0 && (
+              <label className="flex items-start gap-2 rounded-xl border border-line-soft bg-sky-light/30 p-3 text-sm">
+                <input type="checkbox" className="mt-1" checked={withSheet} onChange={(e) => setWithSheet(e.target.checked)} />
+                <span>
+                  <b>📄 이 과제의 문제지 사진 {picked.sheet_pages!.length}쪽도 ② 문제지 사진에 넣기</b>
+                  <span className="text-ink-soft"> · 넣으면 ③에서 [✂️ AI가 문제지에서 문제마다 오려 붙이기]를 누를 수 있어요. 종이로 풀면 빼요.</span>
+                </span>
+              </label>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-sm">
                 <button
@@ -462,10 +475,14 @@ function PastPicker({ onInsert }: { onInsert: (d: Draft[]) => void }) {
               </div>
               <button
                 disabled={checked.size === 0}
-                onClick={() => onInsert(drafts.filter((d) => checked.has(d.key)))}
+                onClick={() => {
+                  // 문제지 사진은 다시 올리지 않고 같은 사진을 같이 써요 (지우기는 다른 과제가 쓰면 남겨요)
+                  if (sheetToo) onSheetPages!(picked.sheet_pages!)
+                  onInsert(drafts.filter((d) => checked.has(d.key)))
+                }}
                 className="rounded-xl bg-accent px-5 py-2 font-bold text-white disabled:opacity-40"
               >
-                고른 문제 {checked.size}개 넣기
+                고른 문제 {checked.size}개 넣기{sheetToo ? ` + 문제지 사진 ${picked.sheet_pages!.length}쪽` : ''}
               </button>
             </div>
           </>

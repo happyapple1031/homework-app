@@ -18,6 +18,7 @@ const json = (body: unknown, status = 200) =>
 type InFile = { mime: string; data: string } // data = base64
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 const MAX_FILES = 8
+const MAX_SHEET_PAGES = 20 // 위치 찾기(locate)는 ② 문제지 사진 쪽 수만큼
 const MAX_TOTAL_B64 = 14_000_000 // base64 글자 수 (원본 약 10MB)
 // Edge Function은 150초쯤 지나면 끊겨요. 두 모델을 동시에 부르고, 둘 다 이 시간 안에 끝나야 해요.
 // (2026-11-30: 차례로 부르니 20문제 PDF에서 Pro 90초 + Flash 55초가 모두 모자랐어요)
@@ -73,8 +74,11 @@ Deno.serve(async (req) => {
       ? [...new Set(body.topics.map((t: unknown) => String(t ?? '').trim().slice(0, 30)).filter(Boolean))].slice(0, 40) as string[]
       : []
     const promptText = buildPrompt(split, hint, topics)
+    // mode = 'locate' (12/9): 이미 만든 문제들이 문제지 사진 어디에 있는지만 찾아요 (② 문제지 사진은 20쪽까지)
+    const locate = body.mode === 'locate'
+    const maxFiles = locate ? MAX_SHEET_PAGES : MAX_FILES
     if (files.length === 0) return json({ error: '파일이 없어요' }, 400)
-    if (files.length > MAX_FILES) return json({ error: `파일은 ${MAX_FILES}개까지 올릴 수 있어요` }, 400)
+    if (files.length > maxFiles) return json({ error: `파일은 ${maxFiles}개까지 올릴 수 있어요` }, 400)
     let total = 0
     for (const f of files) {
       if (!ALLOWED.includes(f.mime) || typeof f.data !== 'string') return json({ error: '사진(JPG·PNG)이나 PDF만 올릴 수 있어요' }, 400)
@@ -87,6 +91,27 @@ Deno.serve(async (req) => {
     if (total > MAX_TOTAL_B64) return json({ error: '파일이 너무 커요. 장 수를 줄여 주세요' }, 400)
     // 문제가 생기면 원인을 알 수 있게 파일 종류·크기만 기록해요 (내용은 남기지 않아요)
     console.log(`files: ${files.map((f) => `${f.mime} ${Math.round((f.data.length * 0.75) / 1024)}KB${f.mime === 'application/pdf' ? ` pdf-head=${f.data.startsWith('JVBER')}` : ''}`).join(', ')}`)
+
+    if (locate) {
+      const targets = cleanTargets(body.questions)
+      if (targets.length === 0) return json({ error: '찾을 문제가 없어요' }, 400)
+      const lp = buildLocatePrompt(targets)
+      // 위치 찾기도 똑똑한 모델 먼저, 안 되면 기본 모델
+      const models = smartModel && smartModel !== baseModel ? [smartModel, baseModel] : [baseModel]
+      const tries = models.map((m) => locateOnce(geminiKey, m, files, lp, MODEL_TIMEOUT_MS, targets))
+      tries.forEach((p) => p.catch(() => { /* 아래에서 처리 */ }))
+      let last = ''
+      for (const p of tries) {
+        try {
+          return json(await p)
+        } catch (e) {
+          last = String((e as Error)?.message ?? e).slice(0, 200)
+          console.error(`locate failed: ${last}`)
+        }
+      }
+      if (/초 안에 답이 없었어요/.test(last)) return json({ error: 'AI가 문제지를 다 보기 전에 시간이 끝났어요. 잠시 뒤 다시 눌러 주세요.' }, 504)
+      return json({ error: `문제 위치를 찾지 못했어요 (${last})` }, 502)
+    }
 
     // 두 모델을 동시에 불러요. 똑똑한 모델(Pro)이 성공하면 그 결과, 실패하거나 늦으면 기본 모델(Flash) 결과를 써요.
     if (!smartModel || smartModel === baseModel) {
@@ -346,4 +371,104 @@ function cleanBox(q: Record<string, unknown>, fileCount: number) {
   const [y0, x0, y1, x1] = b.map((v) => Math.min(1000, Math.max(0, v)))
   if (y1 - y0 < 10 || x1 - x0 < 10) return none
   return { file, page, box: [y0, x0, y1, x1] }
+}
+
+// ---------- 위치만 찾기 (mode = 'locate', 12/9) ----------
+// 한 줄 입력·지난 과제·직접 넣은 문제도 ② 문제지 사진에서 그림을 잘라 넣을 수 있게, 문제마다 위치만 찾아요.
+// 학생 정보는 보내지 않아요 (문제 번호·학습지 번호·문제 글만)
+type Target = { i: number; no: number; label: string; prompt: string; type: string }
+
+function cleanTargets(raw: unknown): Target[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, 80).map((t: Record<string, unknown>, k) => ({
+    i: Number.isInteger(Number(t?.i)) ? Number(t.i) : k,
+    no: Number(t?.no) || k + 1,
+    label: String(t?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 20),
+    prompt: String(t?.prompt ?? '').replace(/\s+/g, ' ').trim().slice(0, 150),
+    type: ['choice', 'short', 'essay'].includes(String(t?.type)) ? String(t.type) : 'short',
+  }))
+}
+
+const TYPE_KO: Record<string, string> = { choice: '객관식', short: '단답형', essay: '서술형' }
+
+function buildLocatePrompt(targets: Target[]) {
+  const list = targets
+    .map((t) => `- i=${t.i}: 앱 ${t.no}번${t.label ? `, 학습지 번호 "${t.label}"` : ''}, ${TYPE_KO[t.type]}${t.prompt ? `, 문제: ${t.prompt}` : ''}`)
+    .join('\n')
+  return `첨부한 사진들은 초등학교 학습지(문제지)의 쪽들입니다. 첫 사진이 file 0, 다음이 file 1 …입니다.
+아래 문제들이 문제지의 어디에 있는지 찾아 주세요. 앱이 그 부분을 잘라서 학생 태블릿의 답 칸 위에 보여 줘요.
+
+찾을 문제:
+${list}
+
+규칙:
+1. 학습지 번호가 있으면 그 번호로, 없으면 앱 번호를 학습지에 인쇄된 번호로 보고 찾으세요. 문제 글이 있으면 같이 맞춰 보세요.
+2. 문제마다 i(위 목록 그대로), file, box를 쓰세요. box는 그 사진에서 이 문제가 차지하는 네모 [ymin, xmin, ymax, xmax]이고, 사진 전체를 가로·세로 0~1000으로 본 정수입니다.
+3. 문제 번호부터 발문·식·그림·표·보기·답 쓰는 칸까지 이 문제에 딸린 것을 모두 넣고, 다른 번호의 문제는 넣지 마세요.
+4. "4-(1)", "5-위"처럼 한 번호를 나눈 문제는 그 번호 전체의 네모를 쓰세요.
+5. 문제지에서 찾지 못한 문제는 빼세요. 짐작으로 아무 곳이나 쓰지 마세요.
+6. 학생 이름이나 개인정보는 옮기지 마세요.`
+}
+
+const LOCATE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          i: { type: 'INTEGER' },
+          file: { type: 'INTEGER' },
+          box: { type: 'ARRAY', items: { type: 'INTEGER' } },
+        },
+        required: ['i', 'file', 'box'],
+        propertyOrdering: ['i', 'file', 'box'],
+      },
+    },
+  },
+  required: ['items'],
+}
+
+async function locateOnce(apiKey: string, model: string, files: InFile[], promptText: string, timeoutMs: number, targets: Target[]) {
+  const parts: unknown[] = [{ text: promptText }]
+  for (const f of files) parts.push({ inline_data: { mime_type: f.mime, data: f.data } })
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  let res: Response
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: { responseMimeType: 'application/json', responseSchema: LOCATE_SCHEMA },
+      }),
+    })
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') throw new Error(`${model}: ${Math.round(timeoutMs / 1000)}초 안에 답이 없었어요`)
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+  if (!res.ok) throw new Error(`Gemini 오류 ${res.status} (${model}): ${(await res.text()).slice(0, 300)}`)
+  const data = await res.json()
+  const text: string = (data?.candidates?.[0]?.content?.parts ?? [])
+    .filter((p: { thought?: boolean }) => !p.thought)
+    .map((p: { text?: string }) => p.text ?? '')
+    .join('')
+  let parsed: { items?: unknown }
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error(`${model}: 결과를 읽지 못했어요 (${data?.candidates?.[0]?.finishReason ?? '이유 모름'})`)
+  }
+  const wanted = new Set(targets.map((t) => t.i))
+  const seen = new Set<number>()
+  const items = (Array.isArray(parsed.items) ? parsed.items : [])
+    .map((it: Record<string, unknown>) => ({ i: Number(it?.i), ...cleanBox({ ...it, page: 0 }, files.length) }))
+    .filter((it) => wanted.has(it.i) && it.box && !seen.has(it.i) && seen.add(it.i))
+    .map(({ i, file, box }) => ({ i, file, box }))
+  return { items, model }
 }

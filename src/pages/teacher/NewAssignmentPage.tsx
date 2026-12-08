@@ -10,6 +10,7 @@ import { ask } from '../../lib/dialog'
 import { SubjectPicker } from '../../components/Subject'
 import SheetPagesEditor from '../../components/SheetPagesEditor'
 import { removeUnusedSheetFiles } from '../../lib/sheet'
+import { autoCropDrafts, locateOnSheet } from '../../lib/autoCrop'
 
 const TYPES: QType[] = ['choice', 'short', 'essay']
 
@@ -96,6 +97,35 @@ export default function NewAssignmentPage() {
   }, [fromId])
 
   const update = (key: number, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)))
+
+  // 🤖 문제지에서 그림 저절로 자르기 (12/9): 어떤 방법으로 넣은 문제든, ② 문제지 사진에서 위치를 찾아 그림 없는 문제에 잘라 넣어요
+  const [cropBusy, setCropBusy] = useState<string | null>(null)
+  const [cropMsg, setCropMsg] = useState<string | null>(null)
+  const noImageCount = drafts.filter((d) => !d.promptImage).length
+  async function autoCropAll() {
+    const targets = drafts.map((d, i) => ({ d, no: i + 1 })).filter((x) => !x.d.promptImage)
+    if (targets.length === 0 || sheetPages.length === 0) return
+    setCropMsg(null)
+    setCropBusy('🤖 AI가 문제지에서 문제를 찾는 중... (30초~1분)')
+    try {
+      const placements = await locateOnSheet(
+        sheetPages,
+        targets.map((x) => ({ no: x.no, label: x.d.label.trim(), prompt: x.d.prompt.trim(), type: x.d.type })),
+      )
+      const copies = targets.map((x) => ({ ...x.d }))
+      const n = await autoCropDrafts(copies, placements, new Map(sheetPages.map((p, i) => [i, [p]] as const)), setCropBusy)
+      const cut = new Map(copies.filter((c) => c.autoImage).map((c) => [c.key, c.autoImage!]))
+      // 그동안 선생님이 직접 그림을 넣은 문제는 그대로 둬요
+      setDrafts((ds) => ds.map((d) => (cut.has(d.key) && !d.promptImage ? { ...d, promptImage: cut.get(d.key)!, autoImage: cut.get(d.key)! } : d)))
+      if (n < targets.length) setCropMsg(`${targets.length - n}문제는 문제지에서 찾지 못했어요. 그 문제는 펼쳐서 ✂️로 직접 잘라 주세요.`)
+    } catch (e) {
+      // 앱이 만든 한국어 안내는 그대로, 나머지는 쉬운 말로
+      const msg = String((e as Error)?.message ?? e)
+      setCropMsg(`⚠️ ${/[가-힣]/.test(msg) ? msg : friendly(e)}`)
+    } finally {
+      setCropBusy(null)
+    }
+  }
 
   function insertAt(at: number, items: Draft[]) {
     setDrafts((ds) => [...ds.slice(0, at), ...items, ...ds.slice(at)])
@@ -316,6 +346,20 @@ export default function NewAssignmentPage() {
             </p>
           ) : null
         })()}
+        {drafts.length > 0 && sheetPages.length > 0 && (noImageCount > 0 || cropBusy) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button
+              type="button"
+              onClick={autoCropAll}
+              disabled={!!cropBusy || saving}
+              className="rounded-xl border-2 border-dashed border-accent bg-white px-4 py-2 font-bold text-accent disabled:opacity-60"
+            >
+              {cropBusy ?? '✂️ AI가 문제지에서 문제마다 오려 붙이기'}
+            </button>
+            {!cropBusy && <span className="text-sm text-ink-soft">AI가 ② 문제지 사진에서 문제를 하나씩 찾아 오려서, 학생 화면 답 칸 위에 붙여 줘요. 아직 그림이 없는 {noImageCount}문제에만 붙이고, 그림이 있는 문제는 그대로 둬요.</span>}
+          </div>
+        )}
+        {cropMsg && <p className="text-sm font-bold">{cropMsg}</p>}
 
         {drafts.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-line bg-white p-6 text-center text-ink-soft">
@@ -389,7 +433,7 @@ export default function NewAssignmentPage() {
             )}
           </div>
           <button type="button" onClick={cancel} className="rounded-xl border border-line px-4 py-2.5">취소</button>
-          <button type="button" onClick={save} disabled={saving} className="rounded-xl bg-accent text-white px-5 py-2.5 font-bold disabled:opacity-50">
+          <button type="button" onClick={save} disabled={saving || !!cropBusy} className="rounded-xl bg-accent text-white px-5 py-2.5 font-bold disabled:opacity-50">
             {saving ? '저장 중...' : '저장하고 방 코드 만들기'}
           </button>
         </div>
@@ -405,7 +449,7 @@ export default function NewAssignmentPage() {
             setError(null)
           }}
           onTitle={(t) => setTitle((cur) => cur.trim() || t)}
-          onSheetPages={(paths) => changeSheet([...sheetPages, ...paths])}
+          onSheetPages={(paths) => changeSheet([...sheetPages, ...paths.filter((x) => !sheetPages.includes(x))])}
           onClose={() => setImporting(null)}
         />
       )}
