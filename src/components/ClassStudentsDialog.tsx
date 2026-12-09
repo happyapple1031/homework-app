@@ -1,7 +1,12 @@
 // 교사 홈 반의 [👤 학생별 기록] (024 SQL)
 //  - 👤 학생별 기록: 번호를 누르면 그 학생이 이 반에서 푼 과제의 기록을 모두 봐요
 //  - 🔑 내 기록 비밀 숫자: 학생이 "내 기록"을 볼 때 넣는 4자리. 만들기 · 새로 만들기 · 카드 인쇄
+//    카드마다 QR(025): 태블릿 카메라로 찍으면 바로 내 기록이 열려요 (/record#c=반&n=번호&p=비밀 숫자)
+//  2026-12-09: 학생은 과제 화면 [📒 내 기록]으로 비밀 숫자 없이 열게 바꿔서(026) 비밀 숫자 탭은 숨겨 둬요.
+//    다시 쓰려면 SHOW_PINS 를 true 로 (025 SQL도 실행해야 QR이 열려요)
+const SHOW_PINS = false
 import { useEffect, useState } from 'react'
+import QRCode from 'qrcode'
 import { supabase } from '../lib/supabase'
 import { friendly } from '../lib/errors'
 import { ask } from '../lib/dialog'
@@ -16,8 +21,8 @@ export default function ClassStudentsDialog({ classId, className, nos, onClose }
     <div className="fixed inset-0 z-40 overflow-y-auto bg-bg" role="dialog" aria-modal="true" aria-label={`${className} 학생별 기록`}>
       <div className="sticky top-0 z-10 border-b border-line-soft bg-bg/95 backdrop-blur">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-2 p-3 sm:px-6">
-          <h2 className="mr-auto text-xl sm:text-2xl font-bold">{className}</h2>
-          <div className="flex gap-1 rounded-xl bg-sky-light p-1" role="tablist">
+          <h2 className="mr-auto text-xl sm:text-2xl font-bold">{className}{!SHOW_PINS && ' · 👤 학생별 기록'}</h2>
+          {SHOW_PINS && <div className="flex gap-1 rounded-xl bg-sky-light p-1" role="tablist">
             {([['record', '👤 학생별 기록'], ['pins', '🔑 내 기록 비밀 숫자']] as const).map(([id, label]) => (
               <button
                 key={id}
@@ -29,7 +34,7 @@ export default function ClassStudentsDialog({ classId, className, nos, onClose }
                 {label}
               </button>
             ))}
-          </div>
+          </div>}
           <button onClick={onClose} className="rounded-xl bg-ink px-4 py-2 font-bold text-white">닫기</button>
         </div>
       </div>
@@ -120,22 +125,32 @@ function PinsTab({ classId, className, nos }: { classId: string; className: stri
   const missing = nos.filter((n) => !byNo.has(n))
   const printable = nos.filter((n) => byNo.has(n))
 
-  function print() {
+  async function print() {
+    // 팝업이 막히지 않게 창부터 열고, QR은 그다음에 만들어 넣어요
     const w = window.open('', '_blank')
     if (!w) return setError('새 창이 막혀 있어요. 브라우저에서 팝업을 허용해 주세요.')
+    w.document.write('<p style="font-family:sans-serif">카드를 만드는 중...</p>')
+    const qrs = await Promise.all(
+      printable.map((n) => QRCode.toDataURL(`${location.origin}/record#c=${classId}&n=${n}&p=${byNo.get(n)}`, { margin: 1, width: 240 })),
+    )
     const cards = printable
-      .map((n) => `<div class="card"><div class="cls">${esc(className)}</div><div class="no">${n}번</div><div class="pin">비밀 숫자 <b>${byNo.get(n)}</b></div><div class="how">첫 화면 → 학생이에요 → 📒 내 기록<br>친구에게 보여 주지 않아요</div></div>`)
+      .map(
+        (n, i) =>
+          `<div class="card"><img src="${qrs[i]}" alt=""><div class="txt"><div class="cls">${esc(className)}</div><div class="no">${n}번</div><div class="pin">비밀 숫자 <b>${byNo.get(n)}</b></div><div class="how">📷 QR을 찍으면 열려요<br>🤫 친구에게 비밀</div></div></div>`,
+      )
       .join('')
-    w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(className)} 내 기록 비밀 숫자</title><style>
+    w.document.open()
+    w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(className)} 내 기록 카드</title><style>
       @page { size: A4; margin: 10mm; }
-      body { font-family: "Malgun Gothic", sans-serif; margin: 0; }
-      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
-      .card { border: 1px dashed #999; padding: 10px 12px; height: 40mm; box-sizing: border-box; break-inside: avoid; }
-      .cls { font-size: 11pt; color: #555; }
-      .no { font-size: 22pt; font-weight: bold; }
-      .pin { font-size: 15pt; margin: 2px 0 4px; } .pin b { font-size: 22pt; letter-spacing: 3px; }
-      .how { font-size: 9pt; color: #555; line-height: 1.4; }
-    </style></head><body><div class="grid">${cards}</div><script>setTimeout(() => print(), 300)</script></body></html>`)
+      body { font-family: "Malgun Gothic", sans-serif; margin: 0; word-break: keep-all; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); }
+      .card { display: flex; align-items: center; gap: 8px; border: 1px dashed #999; padding: 8px 10px; height: 44mm; box-sizing: border-box; break-inside: avoid; }
+      .card img { width: 30mm; height: 30mm; flex: none; }
+      .cls { font-size: 9pt; color: #555; }
+      .no { font-size: 20pt; font-weight: bold; line-height: 1.1; }
+      .pin { font-size: 10pt; margin: 2px 0 4px; } .pin b { display: block; font-size: 18pt; letter-spacing: 3px; }
+      .how { font-size: 7.5pt; color: #555; line-height: 1.35; }
+    </style></head><body><div class="grid">${cards}</div><script>window.onload = () => setTimeout(() => print(), 200)</script></body></html>`)
     w.document.close()
   }
 
@@ -143,7 +158,7 @@ function PinsTab({ classId, className, nos }: { classId: string; className: stri
     <div className="flex flex-col gap-4">
       <div className="rounded-2xl bg-sky-light p-4 text-base leading-relaxed">
         <p className="font-bold">학생이 "📒 내 기록"을 볼 때 넣는 4자리 숫자예요.</p>
-        <p>카드를 인쇄해서 잘라 나눠 주세요. 친구 번호로는 볼 수 없도록, 5번 틀리면 그 번호는 10분 동안 잠겨요.</p>
+        <p>카드를 인쇄해서 잘라 나눠 주세요. 학생은 <b>카드의 QR을 태블릿 카메라로 찍으면</b> 바로 내 기록이 열려요. 친구 번호로는 볼 수 없도록, 5번 틀리면 그 번호는 10분 동안 잠겨요.</p>
         <p>잃어버린 학생은 그 번호의 [새로]를 누르면 새 숫자로 바뀌어요 (전 숫자는 더 못 써요).</p>
       </div>
       {error && <p className="font-bold text-wrong" role="alert">{error}</p>}

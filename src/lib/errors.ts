@@ -43,6 +43,8 @@ export function friendly(err: unknown): string {
   if (msg.startsWith('BAD_QUESTION:')) return `${msg.split(':')[1]}번 문제의 정답을 확인해 주세요.`
   if (msg.startsWith('HAS_ANSWERS:')) return `${msg.split(':')[1]}번은 학생이 이미 답을 내서 단답형·서술형을 바꿀 수 없어요.`
   if (/change_question_type/.test(msg)) return 'Supabase에서 022 SQL을 먼저 실행해 주세요.'
+  if (/my_record_seat|my_record_review_seat/.test(msg)) return 'Supabase에서 026 SQL을 먼저 실행해 주세요.'
+  if (/my_record_class|my_record_review_class/.test(msg)) return 'Supabase에서 025 SQL을 먼저 실행해 주세요.'
   if (/teacher_student_re|my_record|teacher_make_pins|student_pins/.test(msg)) return 'Supabase에서 024 SQL을 먼저 실행해 주세요.'
   if (msg === 'NO_ASSIGNMENT') return '그 과제를 찾을 수 없어요.'
   if (MSG[msg]) return MSG[msg]

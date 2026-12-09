@@ -306,13 +306,15 @@ export default function OmrPage() {
         </h1>
         <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
           <span className="rounded-full bg-accent text-white text-xl sm:text-2xl font-bold px-4 sm:px-5 py-2">{studentNo}번</span>
-          {/* 📒 내 기록: 방 코드·번호가 채워져 있어서 비밀 숫자만 넣어요 (024) */}
-          <button
-            onClick={() => nav(`/record?code=${code}&no=${studentNo}`)}
-            className="rounded-full border-2 border-accent bg-white px-3 py-1.5 text-base sm:text-lg font-bold text-accent whitespace-nowrap"
-          >
-            📒 내 기록
-          </button>
+          {/* 📒 내 기록: 누르면 바로 열려요. 이 태블릿이 잡은 내 자리로 확인하고, 과제가 열려 있을 때만 (026) */}
+          {seatId && isOpen && (
+            <button
+              onClick={() => nav('/record', { state: { seat: seatId, code, no: studentNo } })}
+              className="rounded-full border-2 border-accent bg-white px-3 py-1.5 text-base sm:text-lg font-bold text-accent whitespace-nowrap"
+            >
+              📒 내 기록
+            </button>
+          )}
         </div>
       </header>
 
