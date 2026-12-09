@@ -83,6 +83,7 @@ export default function StudentPreview({ questions, exam, sheetPages, onClose, o
                   now={Date.now()}
                   exam={exam}
                   peerHelp={false}
+                  sheetPages={sheetPages}
                 />
                 </ol>
                 <div className="flex flex-wrap items-center gap-2 px-1">

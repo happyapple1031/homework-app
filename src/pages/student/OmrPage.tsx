@@ -405,6 +405,7 @@ export default function OmrPage() {
             now={now}
             exam={exam}
             peerHelp={!exam && assignment.peer_help !== false}
+            sheetPages={sheet}
           />
         ))}
       </ol>
@@ -503,16 +504,17 @@ export default function OmrPage() {
 }
 
 /** 답 칸 위에 보이는 문제 글·그림 (선생님이 넣은 과제만). 그림을 누르면 크게 */
-function QuestionPrompt({ q }: { q: Question }) {
+// small: 타자 칸 바로 위에 둘 때 (화면 키보드가 올라와도 같이 보이게 그림을 작게)
+function QuestionPrompt({ q, small = false }: { q: Question; small?: boolean }) {
   const [big, setBig] = useState(false)
   const text = q.prompt_text?.trim()
   if (!text && !q.prompt_image) return null
   return (
-    <div className="mb-3 flex flex-col items-start gap-2">
-      {text && <p className="whitespace-pre-wrap break-keep text-xl sm:text-2xl font-bold leading-relaxed">{text}</p>}
+    <div className={`${small ? '' : 'mb-3 '}flex flex-col items-start gap-2`}>
+      {text && <p className={`whitespace-pre-wrap break-keep font-bold leading-relaxed ${small ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'}`}>{text}</p>}
       {q.prompt_image && (
         <button type="button" onClick={() => setBig(true)} className="rounded-xl border border-line-soft bg-white p-1" aria-label={`${q.position}번 그림 크게 보기`}>
-          <img src={sheetUrl(q.prompt_image)} alt={`${q.position}번 문제 그림`} className="max-h-[45vh] w-auto max-w-full rounded-lg" />
+          <img src={sheetUrl(q.prompt_image)} alt={`${q.position}번 문제 그림`} className={`${small ? 'max-h-[25vh]' : 'max-h-[45vh]'} w-auto max-w-full rounded-lg`} />
         </button>
       )}
       {big && q.prompt_image && (
@@ -546,8 +548,9 @@ export function QuestionRow(props: {
   now: number
   exam: boolean
   peerHelp: boolean
+  sheetPages?: string[] // 문제지 사진: 서술형 손글씨 판에서 문제 글·그림이 없을 때 보여 줘요
 }) {
-  const { highlight, q, cell, locked, busy, review, onSubmit, onPhoto, onEssayText, onHelp, seatId, queue, now, exam, peerHelp } = props
+  const { highlight, q, cell, locked, busy, review, onSubmit, onPhoto, onEssayText, onHelp, seatId, queue, now, exam, peerHelp, sheetPages } = props
   const [hintOpen, setHintOpen] = useState(false)
   // 🙋 버튼: 힌트가 있고 아직 요청 전이면 힌트부터, 이미 요청 중이면 취소
   const pressHelp = () => {
@@ -597,6 +600,8 @@ export function QuestionRow(props: {
   }
   const cameraRef = useRef<HTMLInputElement>(null)
   const disabled = cell.solved || locked || busy
+  // ⌨️ 타자 칸이 열려 있으면 문제 글·그림을 답 칸 바로 위로 옮겨요 (키보드가 올라와도 문제와 답이 같이 보이게)
+  const typingOpen = q.type === 'essay' && typing && !cell.solved && !locked
 
   return (
     <li
@@ -616,7 +621,7 @@ export function QuestionRow(props: {
 
         {/* 휴대폰 세로에서는 답 칸이 번호 아래 줄로 내려가요 */}
         <div className="flex-1 basis-full min-w-0 sm:basis-auto sm:min-w-[260px]">
-          <QuestionPrompt q={q} />
+          {!typingOpen && <QuestionPrompt q={q} />}
           {q.type === 'choice' && (
             // 보기를 고르고 [확인]을 눌러야 내요 (잘못 누른 것이 오답으로 남지 않게)
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -810,8 +815,9 @@ export function QuestionRow(props: {
         />
       )}
 
-      {q.type === 'essay' && typing && !cell.solved && !locked && (
+      {typingOpen && (
         <div className="mt-4 flex flex-col gap-2">
+          <QuestionPrompt q={q} small />
           <textarea
             value={essayText}
             onChange={(e) => setEssayText(e.target.value)}
@@ -869,6 +875,7 @@ export function QuestionRow(props: {
 
       {drawing && (
         <HandwritingPad
+          problem={{ position: q.position, text: q.prompt_text, image: q.prompt_image, sheet: sheetPages }}
           onClose={() => setDrawing(false)}
           onSubmit={async (blob) => {
             await onPhoto(blob)

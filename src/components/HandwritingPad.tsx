@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { canvasToBlob } from '../lib/image'
+import { sheetUrl } from '../lib/sheet'
 
 type Stroke = { x: number; y: number }[]
 
 const BTN = 'flex-1 rounded-2xl text-lg sm:text-2xl font-bold py-4 sm:py-5 short:py-2 short:text-lg disabled:opacity-40'
 
 // 서술형: 화면에 손가락이나 펜으로 직접 써서 내기. 흰 바탕 JPEG로 만들어 사진과 똑같이 채점해요.
-export default function HandwritingPad(props: { onClose: () => void; onSubmit: (blob: Blob) => Promise<void> }) {
-  const { onClose, onSubmit } = props
+// problem: 쓰는 동안 볼 문제. 문제 글·그림이 있으면 그것, 없으면 문제지 사진 전체 (2026-12-09 선생님 요청)
+export type PadProblem = { position: number; text?: string | null; image?: string | null; sheet?: string[] }
+
+export default function HandwritingPad(props: { onClose: () => void; onSubmit: (blob: Blob) => Promise<void>; problem?: PadProblem }) {
+  const { onClose, onSubmit, problem } = props
+  const pText = problem?.text?.trim() || ''
+  const pImages = problem?.image ? [problem.image] : pText ? [] : problem?.sheet ?? []
+  const hasProblem = !!pText || pImages.length > 0
+  const [big, setBig] = useState(false) // 문제 크게 보기
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const strokes = useRef<Stroke[]>([])
   const current = useRef<Stroke | null>(null)
@@ -46,8 +54,10 @@ export default function HandwritingPad(props: { onClose: () => void; onSubmit: (
       redraw()
     }
     fit()
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
+    // 문제 사진이 늦게 뜨거나 화면을 돌려 칸 크기가 바뀌어도 맞춰요
+    const ro = new ResizeObserver(fit)
+    ro.observe(c)
+    return () => ro.disconnect()
   }, [])
 
   const point = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -177,16 +187,64 @@ export default function HandwritingPad(props: { onClose: () => void; onSubmit: (
         <button onClick={onClose} disabled={busy} className="shrink-0 rounded-xl bg-white/15 px-4 sm:px-5 py-2 sm:py-3 text-lg sm:text-xl">닫기</button>
       </div>
 
-      <div className="flex-1 min-h-0 px-4">
-        <canvas
-          ref={canvasRef}
-          onPointerDown={down}
-          onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={cancel}
-          className="block w-full h-full rounded-2xl bg-white touch-none cursor-crosshair"
-        />
+      {/* 세로 화면: 위에 문제 · 아래 쓰는 칸 / 가로 화면: 왼쪽 문제 · 오른쪽 쓰는 칸 */}
+      <div className="flex-1 min-h-0 px-4 flex flex-col gap-3 landscape:flex-row">
+        {hasProblem && (
+          <section
+            className="shrink-0 h-[28dvh] landscape:h-auto landscape:w-[38%] flex flex-col overflow-hidden rounded-2xl bg-sky-light"
+            aria-label={`${problem!.position}번 문제`}
+          >
+            <div className="flex items-center gap-2 px-3 py-1.5">
+              <b className="mr-auto text-base sm:text-lg text-ink">
+                {problem?.image || pText ? `📄 ${problem!.position}번 문제` : `📄 문제지에서 ${problem!.position}번을 찾아요`}
+              </b>
+              {pImages.length > 0 && (
+                <button type="button" onClick={() => setBig(true)} className="rounded-xl border border-line bg-white px-3 py-1 text-base font-bold text-ink">
+                  🔍 크게
+                </button>
+              )}
+            </div>
+            <div className="flex-1 min-h-0 overflow-auto px-3 pb-3 flex flex-col gap-2">
+              {pText && <p className="whitespace-pre-wrap break-keep text-lg sm:text-xl font-bold leading-relaxed text-ink">{pText}</p>}
+              {/* 문제 그림 한 장은 칸 안에 통째로, 문제지 여러 쪽은 넓게 펴서 위아래로 넘겨 봐요 */}
+              {problem?.image ? (
+                <img
+                  src={sheetUrl(problem.image)}
+                  alt={`${problem.position}번 문제 그림`}
+                  className="block flex-1 min-h-0 w-full object-contain object-left-top"
+                />
+              ) : (
+                pImages.map((src, i) => (
+                  <img key={src} src={sheetUrl(src)} alt={`문제지 ${i + 1}쪽`} className="block w-full h-auto rounded-lg bg-white" />
+                ))
+              )}
+            </div>
+          </section>
+        )}
+        <div className="flex-1 min-h-0 min-w-0">
+          <canvas
+            ref={canvasRef}
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={cancel}
+            className="block w-full h-full rounded-2xl bg-white touch-none cursor-crosshair"
+          />
+        </div>
       </div>
+
+      {big && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-ink/95" role="dialog" aria-modal="true" aria-label="문제 크게 보기">
+          <div className="flex justify-end p-3">
+            <button type="button" onClick={() => setBig(false)} className="h-11 rounded-xl bg-white px-5 text-lg font-bold text-ink">닫기</button>
+          </div>
+          <div className="flex-1 overflow-auto p-3 flex flex-col items-center gap-3">
+            {pImages.map((src, i) => (
+              <img key={src} src={sheetUrl(src)} alt={`문제 ${i + 1}`} className="max-w-full rounded-lg bg-white" />
+            ))}
+          </div>
+        </div>
+      )}
 
       {error && <p className="px-4 pt-2 text-xl font-bold text-help">{error}</p>}
 
