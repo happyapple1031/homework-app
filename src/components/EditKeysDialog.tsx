@@ -21,6 +21,7 @@ type KeyRow = {
 }
 type Draft = {
   q: Question
+  type: Question['type'] // 단답형 ↔ 서술형으로 바꿀 수 있어요 (022 SQL)
   choice: number | null
   acceptedText: string
   numeric: boolean
@@ -72,6 +73,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
           questions.map((q) => {
             const k = byQ.get(q.id)
             const base = {
+              type: q.type,
               choice: k?.choice ?? null,
               acceptedText: (k?.accepted ?? []).join('\n'),
               numeric: q.numeric_input,
@@ -108,7 +110,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
     setError(null)
     // 빈칸 수와 정답 조각 수가 맞는지 먼저 봐요 ("다시 채점할까요?"에 답한 뒤에 막히지 않게)
     for (const d of changed) {
-      if (d.q.type !== 'short' || !d.blanks.trim()) continue
+      if (d.type !== 'short' || !d.blanks.trim()) continue
       const b = parseBlanks(d.blanks)
       const bad = b ? blanksMismatch(b, d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)) : '빈칸은 개수(2~10)나 이름 2개 이상으로 적어 주세요 (예: 2 또는 (1) (2))'
       if (bad) {
@@ -120,6 +122,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
     let regraded = 0
     const keyChanged = changed.some((d) => {
       const o = JSON.parse(d.original)
+      if (d.type !== d.q.type) return false // 형식을 바꾸는 문제는 낸 답이 없어서 다시 채점할 것도 없어요
       return (d.q.type === 'choice' && o.choice !== d.choice) || (d.q.type === 'short' && (o.acceptedText !== d.acceptedText || o.blanks !== d.blanks))
     })
     if (keyChanged && !(await ask('정답을 바꾸면 학생들이 이미 낸 답을 새 정답으로 다시 채점해요.\n맞았던 답이 틀린 답이 될 수도 있어요. 고칠까요?', { ok: '고치기' }))) {
@@ -130,12 +133,14 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
       const lines = d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)
       // 숫자 키패드에는 쉼표가 없어서, "1,000"이면 "1000"도 정답으로 (과제 만들기와 같은 규칙)
       const accepted = [...new Set([...lines, ...lines.filter((a) => /^-?\d{1,3}(,\d{3})+$/.test(a)).map((a) => a.replace(/,/g, ''))])]
-      const { data, error } = await supabase.rpc('update_question_key', {
+      const typeChanged = d.type !== d.q.type
+      const { data, error } = await supabase.rpc(typeChanged ? 'change_question_type' : 'update_question_key', {
         p_question: d.q.id,
+        ...(typeChanged ? { p_type: d.type } : {}),
         p_key: {
           choice: d.choice,
           accepted,
-          numeric_input: d.numeric,
+          numeric_input: d.type === 'short' && d.numeric,
           model_answer: d.model_answer,
           rubric: d.rubric,
           prompt: d.prompt,
@@ -143,7 +148,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
           ...compactHints(d),
           topic: d.topic,
           label: d.label,
-          blanks: d.q.type === 'short' ? parseBlanks(d.blanks) : null,
+          blanks: d.type === 'short' ? parseBlanks(d.blanks) : null,
         },
       })
       if (error) {
@@ -165,7 +170,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
     onSaved(
       questions.map((q) => {
         const d = drafts.find((x) => x.q.id === q.id)!
-        return { ...q, prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage, topic: d.topic.trim() || null, label: d.label.trim() || null, blanks: d.q.type === 'short' ? parseBlanks(d.blanks) : q.blanks, has_hint: !!compactHints(d).hint, hint_count: [d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length, numeric_input: d.q.type === 'short' ? d.numeric : q.numeric_input }
+        return { ...q, type: d.type, prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage, topic: d.topic.trim() || null, label: d.label.trim() || null, blanks: d.type === 'short' ? parseBlanks(d.blanks) : d.type === 'essay' ? null : q.blanks, has_hint: !!compactHints(d).hint, hint_count: [d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length, numeric_input: d.type === 'short' ? d.numeric : d.type === 'essay' ? false : q.numeric_input }
       }),
     )
     setDone(`${changed.length}문제를 고쳤어요.${regraded ? ` 학생 답 ${regraded}개의 채점 결과가 바뀌었어요.` : ''}`)
@@ -208,7 +213,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
               // 접혀 있을 때 무엇이 들어 있는지 짧게
               const extras = [
                 (d.prompt.trim() || d.promptImage) && '문제 글',
-                d.q.type === 'short' && d.blanks.trim() && `빈칸 ${d.blanks.trim()}`,
+                d.type === 'short' && d.blanks.trim() && `빈칸 ${d.blanks.trim()}`,
                 d.topic.trim() && `🏷 ${d.topic.trim()}`,
                 hintN > 0 && `💡 힌트 ${hintN}`,
                 d.explanation.trim() && '해설',
@@ -217,7 +222,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
               <section key={d.q.id} className={`rounded-2xl border p-3 sm:p-4 flex flex-col gap-3 ${changedOf(d) ? 'border-accent bg-sky-light/40' : 'border-line-soft'}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <b className="text-lg">{d.q.position}번</b>
-                  <span className="text-sm text-ink-soft">{TYPE_LABEL[d.q.type]}</span>
+                  <span className="text-sm text-ink-soft">{d.type !== d.q.type ? `${TYPE_LABEL[d.q.type]} → ` : ''}{TYPE_LABEL[d.type]}</span>
                   {sheetLabel(d.q) && <span className="rounded-full bg-sky-light px-2 py-0.5 text-sm">📄 학습지 {sheetLabel(d.q)}</span>}
                   {changedOf(d) && <span className="text-sm font-bold text-accent">고침</span>}
                   <button
@@ -249,7 +254,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
                   </div>
                 )}
 
-                {d.q.type === 'short' && (
+                {d.type === 'short' && (
                   <>
                     <label className={isOpen ? 'flex flex-col gap-1' : 'flex items-center gap-2'}>
                       <span className={`text-sm text-ink-soft ${isOpen ? '' : 'w-12 shrink-0'}`}>정답 {isOpen && '(여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)'}</span>
@@ -270,10 +275,10 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
                   </>
                 )}
 
-                {d.q.type === 'essay' && (
+                {d.type === 'essay' && (
                   <>
                     <label className="flex flex-col gap-1">
-                      <span className="text-sm text-ink-soft">모범답안</span>
+                      <span className="text-sm text-ink-soft">모범답안 {isOpen && '(풀이 과정을 쓰는 문제면 풀이와 답을 함께: 653×4=2612 … 답 4814)'}</span>
                       <textarea value={d.model_answer} onChange={(e) => update(d.q.id, { model_answer: e.target.value })} rows={2} className="rounded-xl border border-line px-3 py-2" />
                     </label>
                     {isOpen && (
@@ -287,6 +292,27 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
 
                 {isOpen && (
                 <>
+                {d.q.type !== 'choice' && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-sky-light/60 px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        d.type === 'short'
+                          ? update(d.q.id, { type: 'essay', model_answer: d.model_answer || d.acceptedText.split('\n')[0]?.trim() || '' })
+                          : update(d.q.id, { type: 'short', acceptedText: d.acceptedText || (d.q.type === 'short' ? '' : d.model_answer.trim()) })
+                      }
+                      className="rounded-xl border border-line bg-white px-3 py-1.5 text-sm font-bold"
+                    >
+                      {d.type === 'short' ? '📝 서술형으로 바꾸기' : '✏️ 단답형으로 바꾸기'}
+                    </button>
+                    <span className="text-sm text-ink-soft">
+                      {d.type === 'short'
+                        ? '풀이 과정을 쓰는 문제처럼, 학생이 사진·손글씨·타자로 내고 선생님이 확정해요'
+                        : d.type !== d.q.type ? '원래대로 단답형으로 되돌려요' : '답 하나로 바로 맞고 틀림이 나와요'}
+                      {' '}(아직 아무도 답을 안 낸 문제만)
+                    </span>
+                  </div>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="flex flex-col gap-1">
                     <span className="text-sm text-ink-soft">문제 유형</span>

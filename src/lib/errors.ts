@@ -41,6 +41,8 @@ export function friendly(err: unknown): string {
   const msg = String((err as { message?: string })?.message ?? err)
   if (msg.startsWith('ALREADY_SEATED:')) return `이 태블릿은 이미 ${msg.split(':')[1]}번으로 들어와 있어요.`
   if (msg.startsWith('BAD_QUESTION:')) return `${msg.split(':')[1]}번 문제의 정답을 확인해 주세요.`
+  if (msg.startsWith('HAS_ANSWERS:')) return `${msg.split(':')[1]}번은 학생이 이미 답을 내서 단답형·서술형을 바꿀 수 없어요.`
+  if (/change_question_type/.test(msg)) return 'Supabase에서 022 SQL을 먼저 실행해 주세요.'
   if (MSG[msg]) return MSG[msg]
   if (/anonymous sign-ins are disabled/i.test(msg)) return '학생 접속이 아직 켜지지 않았어요. 선생님께 알려 주세요.'
   if (/bucket not found/i.test(msg)) return '사진 저장소가 아직 없어요. 선생님께 알려 주세요. (002_essay.sql 실행 필요)'

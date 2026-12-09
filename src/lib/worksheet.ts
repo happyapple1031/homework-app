@@ -175,7 +175,7 @@ const FORMAT_NOTE: Record<string, string> = {
   multi_choice: '모두 고르기: 번호를 붙여 써요(예: 15)',
   matching: '잇기: 이어지는 답을 위에서부터 차례로 썼어요',
   ordering: '순서 쓰기: 기호를 붙여 써요',
-  show_work: '풀이는 종이에, 앱에는 답만',
+  show_work: '풀이 과정 쓰기: 서술형으로 풀이와 답을 함께 내요',
 }
 
 /** 분석 결과 → 빠른 입력 글 (확인이 필요한 문제는 "# ⚠️" 메모를 위에 붙여요) */
