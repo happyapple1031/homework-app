@@ -304,7 +304,16 @@ export default function OmrPage() {
           <SubjectChip subject={assignment.subject} big />
           <span>✏️ {assignment.title}</span>
         </h1>
-        <span className="shrink-0 rounded-full bg-accent text-white text-xl sm:text-2xl font-bold px-4 sm:px-5 py-2">{studentNo}번</span>
+        <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
+          <span className="rounded-full bg-accent text-white text-xl sm:text-2xl font-bold px-4 sm:px-5 py-2">{studentNo}번</span>
+          {/* 📒 내 기록: 방 코드·번호가 채워져 있어서 비밀 숫자만 넣어요 (024) */}
+          <button
+            onClick={() => nav(`/record?code=${code}&no=${studentNo}`)}
+            className="rounded-full border-2 border-accent bg-white px-3 py-1.5 text-base sm:text-lg font-bold text-accent whitespace-nowrap"
+          >
+            📒 내 기록
+          </button>
+        </div>
       </header>
 
       {/* 얼마나 남았는지 위에서 바로 보여요 (끝이 보이면 끝까지 하기 쉬워요) */}

@@ -74,6 +74,11 @@ export default function RoomCodePage() {
           </button>
         </div>
       </div>
+      {/* 📒 내 기록: 비밀 숫자로 지금까지 푼 과제 모아 보기 (024) */}
+      {/* 숫자판 높이를 바꾸지 않게 위 오른쪽 구석에 (태블릿 가로에서도 스크롤 없이) */}
+      <button onClick={() => nav('/record')} className="fixed top-3 right-3 rounded-xl border-2 border-accent bg-white px-3 py-1.5 text-base sm:text-lg font-bold text-accent">
+        📒 내 기록 보기
+      </button>
       {/* 첫 화면(학생/선생님 고르기)으로: 이 기기의 "학생" 기억을 지우고 다시 골라요 */}
       <button
         onClick={() => {

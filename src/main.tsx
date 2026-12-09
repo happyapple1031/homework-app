@@ -8,6 +8,7 @@ import StartPage from './pages/StartPage'
 
 // 화면별로 파일을 나눠서, 학생 태블릿은 학생 화면만 내려받아요 (첫 화면이 빨리 떠요)
 const OmrPage = lazy(() => import('./pages/student/OmrPage'))
+const RecordPage = lazy(() => import('./pages/student/RecordPage'))
 const TeacherGuard = lazy(() => import('./pages/teacher/TeacherGuard'))
 const TeacherHomePage = lazy(() => import('./pages/teacher/TeacherHomePage'))
 const NewAssignmentPage = lazy(() => import('./pages/teacher/NewAssignmentPage'))
@@ -26,6 +27,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/join" element={<RoomCodePage />} />
           <Route path="/s/:code" element={<SeatPage />} />
           <Route path="/s/:code/:no" element={<OmrPage />} />
+          <Route path="/record" element={<RecordPage />} />
           {/* 교사 (로그인 화면은 /teacher 안에 있어요) */}
           <Route path="/teacher/login" element={<Navigate to="/teacher" replace />} />
           <Route path="/teacher" element={<TeacherGuard />}>

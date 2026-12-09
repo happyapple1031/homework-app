@@ -8,6 +8,7 @@ import { ask, askText } from '../../lib/dialog'
 import { removeUnusedPromptImages, removeUnusedSheetFiles } from '../../lib/sheet'
 import { classNos, formatNos, toClassFields } from '../../lib/studentNos'
 import StudentNosPicker from '../../components/StudentNosPicker'
+import ClassStudentsDialog from '../../components/ClassStudentsDialog'
 
 type ClassRow = { id: string; name: string; student_count: number; student_nos?: number[] | null; created_at: string }
 
@@ -90,6 +91,7 @@ export default function TeacherHomePage() {
   const [error, setError] = useState<string | null>(null) // 반 만들기 칸 오류
   const [banner, setBanner] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null) // 지우기 결과 (화면 위에)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [studentsOf, setStudentsOf] = useState<ClassRow | null>(null) // 👤 학생별 기록을 연 반
   const [subjectFilter, setSubjectFilter] = useState<Record<string, string>>({}) // 반마다 골라 본 과목 ('' = 전체)
 
   async function load() {
@@ -245,7 +247,14 @@ export default function TeacherHomePage() {
               <h2 className="text-xl font-bold">
                 {c.name} <span className="text-base font-normal text-ink-soft">· {formatNos(classNos(c))}번 ({classNos(c).length}명)</span>
               </h2>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <button
+                  onClick={() => setStudentsOf(c)}
+                  className="rounded-xl px-2 py-1 text-sm font-bold text-ink hover:bg-sky-light"
+                  title="번호를 누르면 그 학생이 푼 과제를 모아 봐요"
+                >
+                  👤 학생별 기록
+                </button>
                 <button
                   onClick={() => setEditNos(editNos?.id === c.id ? null : { id: c.id, nos: classNos(c) })}
                   className="rounded-xl px-2 py-1 text-sm text-ink-soft hover:bg-sky-light"
@@ -335,6 +344,10 @@ export default function TeacherHomePage() {
       </details>
 
       <TeacherAdmin />
+
+      {studentsOf && (
+        <ClassStudentsDialog classId={studentsOf.id} className={studentsOf.name} nos={classNos(studentsOf)} onClose={() => setStudentsOf(null)} />
+      )}
     </main>
   )
 }
