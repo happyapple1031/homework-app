@@ -13,6 +13,7 @@
 //  10 36 학습지: 4-(1)      → "학습지:" 뒤는 학습지 번호. 학생 화면·현황판에 앱 번호와 같이 보여요
 //  11 546 728 칸: 2          → "칸:" 빈칸 2개 (학생 화면에 답 칸 2개, 순서 상관없이 채점). 정답은 빈칸 수만큼 띄어 써요
 //  12 3 5 칸: (1) (2)        → 이름 있는 빈칸 (학습지에 (1)(2)·㉠㉡이 있을 때). 순서까지 맞아야 정답
+//  13 15 고르기: 5          → 모두 고르기 (학생 화면에 ①~⑤ 버튼, 여러 개 골라요). 정답은 번호를 붙여서(①⑤ → 15)
 //   7 1/2                   → 분수 속 /는 나누지 않아요 (정답을 나눌 땐 " / "처럼 띄어 쓰거나 쉼표)
 //   # 로 시작하는 줄은 메모 (무시)
 //
@@ -36,6 +37,7 @@ export type ParsedQuestion = {
   topic: string
   label: string // 학습지 번호 (예: "4-(1)")
   blanks: string // 빈칸 (예: "2", "(1) (2)"). 없으면 ""
+  multi?: number | null // 모두 고르기: 보기 개수 (예: 5 → ①~⑤)
   checkNote: string | null // "# ⚠️" 메모가 바로 위에 있던 문제 (학습지 분석이 확인해 달라고 한 것)
 }
 
@@ -73,16 +75,31 @@ export function splitAnswers(s: string): string[] {
 }
 
 /** "모범답안 기준: … 문제: … 해설: … 힌트: …" → 이름표별로 나누기 */
-function splitLabels(s: string): { head: string; 기준: string; 문제: string; 해설: string; 힌트: string; 힌트2: string; 힌트3: string; 유형: string; 학습지: string; 칸: string } {
-  const out = { head: '', 기준: '', 문제: '', 해설: '', 힌트: '', 힌트2: '', 힌트3: '', 유형: '', 학습지: '', 칸: '' }
+function splitLabels(s: string): { head: string; 기준: string; 문제: string; 해설: string; 힌트: string; 힌트2: string; 힌트3: string; 유형: string; 학습지: string; 칸: string; 고르기: string } {
+  const out = { head: '', 기준: '', 문제: '', 해설: '', 힌트: '', 힌트2: '', 힌트3: '', 유형: '', 학습지: '', 칸: '', 고르기: '' }
   // "칸:"은 "빈칸:"처럼 낱말 속에 있으면 이름표로 보지 않아요
-  const parts = s.split(/\s*(기준|문제|해설|힌트[1-3]?|유형|학습지|(?<![가-힣])칸)\s*[:：]\s*/)
+  const parts = s.split(/\s*(기준|문제|해설|힌트[1-3]?|유형|학습지|(?<![가-힣])칸|(?<![가-힣])고르기)\s*[:：]\s*/)
   out.head = parts[0].trim()
   for (let i = 1; i < parts.length; i += 2) {
-    const key = (parts[i] === '힌트1' ? '힌트' : parts[i]) as '기준' | '문제' | '해설' | '힌트' | '힌트2' | '힌트3' | '유형' | '학습지' | '칸'
-    out[key] = [out[key], (parts[i + 1] ?? '').trim()].filter(Boolean).join(' ')
+    const key = (parts[i] === '힌트1' ? '힌트' : parts[i]) as '기준' | '문제' | '해설' | '힌트' | '힌트2' | '힌트3' | '유형' | '학습지' | '칸' | '고르기'
+    // "고르기:" 뒤가 비어 있어도 고르기로 봐요 (보기 5개)
+    out[key] = [out[key], (parts[i + 1] ?? '').trim() || (key === '고르기' ? '5' : '')].filter(Boolean).join(' ')
   }
   return out
+}
+
+/** "고르기:" 값 → 보기 개수 (없으면 null) */
+function multiOf(v: string): number | null {
+  if (!v.trim()) return null
+  const n = Number(v.match(/\d/)?.[0] ?? 5)
+  return n >= 2 && n <= 9 ? n : 5
+}
+
+/** 모두 고르기 정답 "①⑤", "5 1", "1,5" → "15" */
+const CIRCLES = '①②③④⑤⑥⑦⑧⑨'
+export function multiAnswer(s: string): string {
+  const digits = [...s].map((c) => (CIRCLES.includes(c) ? String(CIRCLES.indexOf(c) + 1) : c)).join('').replace(/[\s,]/g, '')
+  return /^[1-9]+$/.test(digits) ? [...new Set([...digits])].sort().join('') : s.trim()
 }
 
 export function parseQuickInput(text: string): ParseResult {
@@ -147,6 +164,18 @@ export function parseQuickInput(text: string): ParseResult {
     if (circled || choiceWord) {
       const v = circled ?? circleIndex(choiceWord![1]) ?? Number(choiceWord![1])
       questions.push({ ...base, type: 'choice', choice: v })
+      return
+    }
+
+    // 모두 고르기: 학생 화면에 번호 버튼 (정답은 번호를 작은 것부터 붙여서)
+    const multi = multiOf(labels.고르기)
+    if (multi) {
+      const ans = multiAnswer(body.replace(/^단답형?\s*[:：]?\s*/, ''))
+      if (!/^[1-9]+$/.test(ans)) {
+        errors.push({ line: lineNo, text: line, message: '모두 고르기는 정답 번호를 붙여 적어 주세요 (예: 15 또는 ①⑤).' })
+        return
+      }
+      questions.push({ ...base, type: 'short', accepted: [ans], blanks: '', multi })
       return
     }
 

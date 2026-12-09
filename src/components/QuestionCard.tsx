@@ -6,6 +6,7 @@ import { CIRCLED, TYPE_LABEL, explanationImageUrl, type QType } from '../lib/typ
 import { SOURCE_LABEL, answerSummary, isNumeric, missingOf, type Draft } from '../lib/drafts'
 import HintFields from './HintFields'
 import PromptFields from './PromptFields'
+import MultiPicker from './MultiPicker'
 import { sheetUrl } from '../lib/sheet'
 
 const Req = () => (
@@ -120,6 +121,8 @@ export default function QuestionCard(props: {
 
           {d.type === 'short' && (
             <div className="flex flex-col gap-2">
+              <MultiPicker multi={d.multi} acceptedText={d.acceptedText} onChange={(patch) => changeAnswer(patch)} />
+              {!d.multi && (<>
               <label className="flex flex-col gap-1">
                 <span className="text-sm text-ink-soft">정답<Req /> (여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)</span>
                 <textarea value={d.acceptedText} onChange={(e) => changeAnswer({ acceptedText: e.target.value })} rows={2} placeholder={'92\n92개'} className="rounded-xl border border-line px-3 py-2" />
@@ -133,6 +136,7 @@ export default function QuestionCard(props: {
                 학생 화면에 숫자 키패드 띄우기
                 <span className="text-ink-soft">{d.numericOverride === null ? '(자동: 정답이 모두 숫자일 때)' : '(직접 설정함)'}</span>
               </label>
+              </>)}
             </div>
           )}
 

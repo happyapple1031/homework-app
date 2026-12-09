@@ -23,6 +23,7 @@ export type Draft = {
   topic: string
   label: string // 학습지 번호 (예: "4-(1)"). 학생 화면·현황판에 같이 보여요
   blanks: string // 빈칸: "" = 답 칸 하나, "2" = 이름 없는 빈칸 2개(순서 상관없이), "(1) (2)" = 이름 있는 빈칸(순서대로)
+  multi: number | null // 모두 고르기: 보기 개수(①~⑤면 5). 학생 화면에 번호 버튼을 여러 개 골라요 (023 SQL)
   source: DraftSource // 어디서 왔는지 (목록에 작게 표시)
   checkNote: string | null // AI가 확인해 달라고 한 이유 (확인하면 null)
   open: boolean // 펼쳐서 고치는 중인지
@@ -54,6 +55,7 @@ export const newDraft = (type: QType = 'choice', source: DraftSource = 'manual')
   topic: '',
   label: '',
   blanks: '',
+  multi: null,
   source,
   checkNote: null,
   open: false,
@@ -74,6 +76,7 @@ export const draftFromParsed = (p: ParsedQuestion, source: DraftSource): Draft =
   topic: p.topic,
   label: p.label,
   blanks: p.blanks,
+  multi: p.multi ?? null,
   checkNote: p.checkNote,
 })
 
@@ -96,6 +99,7 @@ export const draftFromStored = (row: any, key: any): Draft => ({
   topic: row.topic ?? '',
   label: row.label ?? '',
   blanks: blanksText(row.blanks),
+  multi: row.type === 'short' ? (row.multi_choice ?? null) : null,
 })
 
 /** 아직 아무것도 안 적은 문제 칸인지 */
@@ -126,7 +130,8 @@ export const isNumeric = (d: Draft) => d.numericOverride ?? autoNumeric(d)
 export function missingOf(d: Draft): string | null {
   if (d.type === 'choice' && !d.choice) return '정답 번호를 골라 주세요'
   if (d.type === 'short' && acceptedList(d).length === 0) return '정답을 적어 주세요'
-  if (d.type === 'short' && d.blanks.trim()) {
+  if (d.type === 'short' && d.multi && !acceptedList(d).every((a) => /^[1-9]+$/.test(a))) return '모두 고르기는 정답 번호를 눌러 골라 주세요'
+  if (d.type === 'short' && !d.multi && d.blanks.trim()) {
     const b = parseBlanks(d.blanks)
     if (!b) return '빈칸은 개수(2~10)나 이름 2개 이상으로 적어 주세요 (예: 2 또는 (1) (2))'
     const bad = blanksMismatch(b, acceptedList(d))
@@ -139,6 +144,7 @@ export function missingOf(d: Draft): string | null {
 /** 접힌 한 줄에 보여 줄 정답 요약 */
 export function answerSummary(d: Draft): string {
   if (d.type === 'choice') return d.choice ? `정답 ${CIRCLED[d.choice - 1]}` : ''
+  if (d.type === 'short' && d.multi) return `[모두 고르기] ${acceptedList(d).map((a) => [...a].map((c) => CIRCLED[Number(c) - 1] ?? c).join('')).join(' 또는 ')}`
   if (d.type === 'short') {
     const b = parseBlanks(d.blanks)
     const head = b ? `[빈칸 ${b.length}${b.every((x) => !x) ? '' : `: ${b.join(' ')}`}] ` : ''
@@ -160,7 +166,7 @@ export const toPayload = (d: Draft) => ({
   type: d.type,
   choice: d.type === 'choice' ? d.choice : null,
   accepted: d.type === 'short' ? withPlainNumbers(acceptedList(d)) : [],
-  numeric_input: d.type === 'short' ? isNumeric(d) : false,
+  numeric_input: d.type === 'short' && !d.multi ? isNumeric(d) : false,
   prompt: d.type === 'essay' ? d.prompt : null,
   model_answer: d.type === 'essay' ? d.model_answer : null,
   rubric: d.type === 'essay' ? d.rubric : null,
@@ -170,5 +176,5 @@ export const toPayload = (d: Draft) => ({
   ...compactHints(d),
   topic: d.topic,
   label: d.label,
-  blanks: d.type === 'short' ? parseBlanks(d.blanks) : null,
+  blanks: d.type === 'short' && !d.multi ? parseBlanks(d.blanks) : null,
 })

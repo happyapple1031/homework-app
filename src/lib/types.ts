@@ -14,6 +14,7 @@ export type Question = {
   blanks?: string[] | null // 빈칸 이름들. 2개 이상이면 답 칸을 여러 개로 (012 SQL 전에는 없어요)
   prompt_text?: string | null // 답 칸 위에 보일 문제 글 (019 SQL 전에는 없어요)
   prompt_image?: string | null // 답 칸 위에 보일 문제 그림 경로 ('explanations' 저장소)
+  multi_choice?: number | null // 모두 고르기: 보기 개수(①~⑤면 5). 학생 화면에 번호 버튼을 여러 개 골라요 (023 SQL)
 }
 
 // ---------- 과목 ----------
@@ -98,17 +99,31 @@ export const TYPE_LABEL: Record<QType, string> = {
 
 export const VERDICT_LABEL = { o: '○', partial: '△', x: '×' } as const
 
+/** 모두 고르기 답 "15" → "①⑤" (숫자가 아니면 그대로) */
+export function multiText(answer: string): string {
+  const t = answer.replace(/[s,]/g, '')
+  return /^[1-9]+$/.test(t) ? [...t].map((c) => CIRCLED[Number(c) - 1] ?? c).join('') : answer
+}
+
+/** 모두 고르기 답 → 고른 번호들 ("51" → [1, 5]) */
+export function multiPicked(answer: string | null | undefined): number[] {
+  const t = (answer ?? '').replace(/[s,]/g, '')
+  return /^[1-9]+$/.test(t) ? [...new Set([...t].map(Number))].sort((a, b) => a - b) : []
+}
+
 /** 학생에게 보여 줄 "내 답" 글자 */
-export function answerText(type: QType, answer: string | null): string {
+export function answerText(type: QType, answer: string | null, multi?: number | null): string {
   if (type === 'essay') return answer ?? '손글씨로 냈어요'
   if (answer == null) return '—'
   if (type === 'choice') return CIRCLED[Number(answer) - 1] ?? answer
+  if (multi) return multiText(answer)
   return answer
 }
 
 /** 해설 화면에 보여 줄 정답 글자 */
-export function correctText(type: QType, r: ReviewItem): string {
+export function correctText(type: QType, r: ReviewItem, multi?: number | null): string {
   if (type === 'choice') return r.choice ? CIRCLED[r.choice - 1] : '—'
+  if (type === 'short' && multi) return multiText(r.accepted[0] ?? '—')
   if (type === 'short') return r.accepted.join('  또는  ')
   return r.model_answer ?? '—'
 }

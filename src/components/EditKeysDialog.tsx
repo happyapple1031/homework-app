@@ -5,6 +5,7 @@ import { ask } from '../lib/dialog'
 import { compactHints } from '../lib/drafts'
 import HintFields from './HintFields'
 import PromptFields from './PromptFields'
+import MultiPicker from './MultiPicker'
 import { CIRCLED, TYPE_LABEL, blanksMismatch, blanksText, parseBlanks, sheetLabel, type Question } from '../lib/types'
 
 type KeyRow = {
@@ -36,14 +37,16 @@ type Draft = {
   topic: string
   label: string // 학습지 번호
   blanks: string // 빈칸 (예: "2", "(1) (2)")
+  multi: number | null // 모두 고르기 보기 개수 (023 SQL)
   original: string // 바뀌었는지 비교용
 }
 
 const snapshot = (d: Omit<Draft, 'original' | 'q'>) => JSON.stringify(d)
 
 // 저장한 과제의 정답·힌트·해설·유형 고치기. 객관식·단답형은 이미 낸 답을 다시 채점해요.
-export default function EditKeysDialog({ questions, sheetPages = [], onClose, onSaved }: {
+export default function EditKeysDialog({ questions, sheetPages = [], startOpen = false, onClose, onSaved }: {
   questions: Question[]
+  startOpen?: boolean // 처음부터 [자세히]를 펼쳐 둬요 (학생 화면 미리 보기에서 한 문제만 고칠 때)
   sheetPages?: string[] // 문제지 사진 (✂️ 잘라 넣기 원본)
   onClose: () => void
   onSaved: (questions: Question[]) => void
@@ -53,7 +56,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   // 문제마다 정답만 보이고, 문제 글·힌트·해설 같은 나머지는 [자세히]를 눌러야 펼쳐져요 (20문제여도 짧게)
-  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [open, setOpen] = useState<Set<string>>(() => new Set(startOpen ? questions.map((q) => q.id) : []))
   const toggle = (id: string) => setOpen((o) => {
     const n = new Set(o)
     if (n.has(id)) n.delete(id)
@@ -88,6 +91,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
               topic: q.topic ?? '',
               label: q.label ?? '',
               blanks: blanksText(q.blanks),
+              multi: q.multi_choice ?? null,
             }
             return { q, ...base, original: snapshot(base) }
           }),
@@ -110,7 +114,11 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
     setError(null)
     // 빈칸 수와 정답 조각 수가 맞는지 먼저 봐요 ("다시 채점할까요?"에 답한 뒤에 막히지 않게)
     for (const d of changed) {
-      if (d.type !== 'short' || !d.blanks.trim()) continue
+      if (d.type === 'short' && d.multi && !/^[1-9]+$/.test(d.acceptedText.split('\n')[0]?.trim() ?? '')) {
+        setOpen((o) => new Set(o).add(d.q.id))
+        return setError(`${d.q.position}번: 모두 고르기는 정답 번호를 눌러 골라 주세요`)
+      }
+      if (d.type !== 'short' || d.multi || !d.blanks.trim()) continue
       const b = parseBlanks(d.blanks)
       const bad = b ? blanksMismatch(b, d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)) : '빈칸은 개수(2~10)나 이름 2개 이상으로 적어 주세요 (예: 2 또는 (1) (2))'
       if (bad) {
@@ -140,7 +148,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
         p_key: {
           choice: d.choice,
           accepted,
-          numeric_input: d.type === 'short' && d.numeric,
+          numeric_input: d.type === 'short' && !d.multi && d.numeric,
           model_answer: d.model_answer,
           rubric: d.rubric,
           prompt: d.prompt,
@@ -148,15 +156,24 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
           ...compactHints(d),
           topic: d.topic,
           label: d.label,
-          blanks: d.type === 'short' ? parseBlanks(d.blanks) : null,
+          blanks: d.type === 'short' && !d.multi ? parseBlanks(d.blanks) : null,
         },
       })
       if (error) {
         setSaving(false)
         return setError(`${d.q.position}번: ${friendly(error)}`)
       }
-      // 학생에게 보일 문제 글·그림 (019 SQL)
       const o = JSON.parse(d.original)
+      // 모두 고르기 켜기·끄기 (023 SQL)
+      const multi = d.type === 'short' ? d.multi : null
+      if ((o.multi ?? null) !== multi) {
+        const { error: e3 } = await supabase.from('questions').update({ multi_choice: multi }).eq('id', d.q.id)
+        if (e3) {
+          setSaving(false)
+          return setError(`${d.q.position}번: 모두 고르기를 저장하지 못했어요. ${/multi_choice/.test(e3.message) ? 'Supabase에서 023 SQL을 먼저 실행해 주세요.' : friendly(e3)}`)
+        }
+      }
+      // 학생에게 보일 문제 글·그림 (019 SQL)
       if (o.prompt !== d.prompt || o.promptImage !== d.promptImage) {
         const { error: e2 } = await supabase.from('questions').update({ prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage }).eq('id', d.q.id)
         if (e2) {
@@ -170,7 +187,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
     onSaved(
       questions.map((q) => {
         const d = drafts.find((x) => x.q.id === q.id)!
-        return { ...q, type: d.type, prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage, topic: d.topic.trim() || null, label: d.label.trim() || null, blanks: d.type === 'short' ? parseBlanks(d.blanks) : d.type === 'essay' ? null : q.blanks, has_hint: !!compactHints(d).hint, hint_count: [d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length, numeric_input: d.type === 'short' ? d.numeric : d.type === 'essay' ? false : q.numeric_input }
+        return { ...q, multi_choice: d.type === 'short' ? d.multi : null, type: d.type, prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage, topic: d.topic.trim() || null, label: d.label.trim() || null, blanks: d.type === 'short' ? (d.multi ? null : parseBlanks(d.blanks)) : d.type === 'essay' ? null : q.blanks, has_hint: !!compactHints(d).hint, hint_count: [d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length, numeric_input: d.type === 'short' ? d.numeric && !d.multi : d.type === 'essay' ? false : q.numeric_input }
       }),
     )
     setDone(`${changed.length}문제를 고쳤어요.${regraded ? ` 학생 답 ${regraded}개의 채점 결과가 바뀌었어요.` : ''}`)
@@ -213,7 +230,8 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
               // 접혀 있을 때 무엇이 들어 있는지 짧게
               const extras = [
                 (d.prompt.trim() || d.promptImage) && '문제 글',
-                d.type === 'short' && d.blanks.trim() && `빈칸 ${d.blanks.trim()}`,
+                d.type === 'short' && !!d.multi && '모두 고르기',
+                d.type === 'short' && !d.multi && d.blanks.trim() && `빈칸 ${d.blanks.trim()}`,
                 d.topic.trim() && `🏷 ${d.topic.trim()}`,
                 hintN > 0 && `💡 힌트 ${hintN}`,
                 d.explanation.trim() && '해설',
@@ -254,7 +272,10 @@ export default function EditKeysDialog({ questions, sheetPages = [], onClose, on
                   </div>
                 )}
 
-                {d.type === 'short' && (
+                {d.type === 'short' && (isOpen || !!d.multi) && (
+                  <MultiPicker multi={d.multi} acceptedText={d.acceptedText} onChange={(patch) => update(d.q.id, patch)} />
+                )}
+                {d.type === 'short' && !d.multi && (
                   <>
                     <label className={isOpen ? 'flex flex-col gap-1' : 'flex items-center gap-2'}>
                       <span className={`text-sm text-ink-soft ${isOpen ? '' : 'w-12 shrink-0'}`}>정답 {isOpen && '(여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)'}</span>

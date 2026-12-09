@@ -51,7 +51,7 @@ export function buildEventLog(questions: Question[], events: EventRow[]): LogRow
     .map((e) => {
       const q = e.question_id ? qById.get(e.question_id) : undefined
       const answer =
-        e.kind === 'answer' && q ? answerText(q.type, e.answer)
+        e.kind === 'answer' && q ? answerText(q.type, e.answer, q.multi_choice)
         : e.kind === 'photo' ? (e.answer ?? '(사진/손글씨)')
         : e.kind === 'help_off' && e.answer === 'teacher' ? '(선생님이 해결)'
         : e.kind === 'help_off' && e.answer === 'group' ? '(다 같이 설명)'

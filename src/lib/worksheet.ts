@@ -172,7 +172,7 @@ export function blanksOf(q: Pick<AiQuestion, 'type' | 'blanks'>, answers: string
 }
 
 const FORMAT_NOTE: Record<string, string> = {
-  multi_choice: '모두 고르기: 번호를 붙여 써요(예: 15)',
+  multi_choice: '모두 고르기: 학생 화면에 번호 버튼을 여러 개 골라요',
   matching: '잇기: 이어지는 답을 위에서부터 차례로 썼어요',
   ordering: '순서 쓰기: 기호를 붙여 써요',
   show_work: '풀이 과정 쓰기: 서술형으로 풀이와 답을 함께 내요',
@@ -228,13 +228,16 @@ export function toQuickInputText(r: WorksheetResult): string {
     } else if (q.needs_check && (q.note.trim() || r.has_answer_key)) {
       // 정답지가 없을 때는 맨 위에 한 번만 알리고, 이유가 있는 문제만 따로 표시해요
       lines.push(`# ⚠️ ${at} 확인: ${note || '정답지와 다르게 읽었을 수 있어요'}`)
-    } else if (formatNote && q.format !== 'show_work') {
+    } else if (formatNote && q.format !== 'show_work' && !(q.format === 'multi_choice' && q.choices?.length)) {
       lines.push(`# ⚠️ ${at} 확인: ${formatNote}`)
     }
     const sheet = showLabels && label ? ` 학습지: ${label}` : ''
     // 문제 유형: 같은 유형끼리 묶어서 "받아올림 곱셈 3문제 연속 틀림"처럼 알려 줘요
     const topicPart = body && q.topic?.trim() ? ` 유형: ${oneLine(q.topic).replace(/[:：]/g, ' ').slice(0, 30)}` : ''
-    const blankPart = blanks ? ` 칸: ${blanks}` : ''
+    // 모두 고르기(①~⑤)는 학생 화면에 번호 버튼으로. 정답은 작은 번호부터 붙인 하나만 (예: 15)
+    const isMulti = q.type === 'short' && q.format === 'multi_choice' && (q.choices?.length ?? 0) > 0
+    if (isMulti) body = [...new Set(q.choices!)].filter((n) => n >= 1 && n <= 9).sort((a, b) => a - b).join('')
+    const blankPart = isMulti ? ' 고르기: 5' : blanks ? ` 칸: ${blanks}` : ''
     // 문제 글: 학생 화면 답 칸 위에 보여요 (태블릿으로 풀 때). 이름표로 잘못 나뉘지 않게 ":"는 바꿔요
     const promptPart = body && q.prompt?.trim() ? ` 문제: ${oneLine(q.prompt).replace(/[:：]/g, ' ')}` : ''
     lines.push(`${n} ${body}${blankPart}${sheet}${topicPart}${promptPart}${exp}`.trimEnd())

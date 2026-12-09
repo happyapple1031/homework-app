@@ -14,6 +14,7 @@ import StuckPanel, { useStuckMinutes } from '../../components/StuckPanel'
 import { findStuck } from '../../lib/stuck'
 import TopicStats from '../../components/TopicStats'
 import EditKeysDialog from '../../components/EditKeysDialog'
+import StudentPreview from '../../components/StudentPreview'
 import SheetPagesDialog from '../../components/SheetPagesDialog'
 import RoomCodeScreen from '../../components/RoomCodeScreen'
 import { ask, tell } from '../../lib/dialog'
@@ -55,6 +56,7 @@ export default function BoardPage() {
   const [afterView, setAfterView] = useState<'summary' | 'log'>('summary')
   const [now, setNow] = useState(() => Date.now())
   const [editing, setEditing] = useState(false)
+  const [previewing, setPreviewing] = useState(false) // 👀 학생 화면 미리 보기
   const [showCode, setShowCode] = useState(false)
   const [editingSheet, setEditingSheet] = useState(false) // 문제지 사진 창
   const [fixing, setFixing] = useState<{ no: number; qid: string } | null>(null) // 서술형 확정 바꾸기 창
@@ -278,6 +280,9 @@ export default function BoardPage() {
           <button onClick={() => setEditing(true)} className="rounded-xl border border-line bg-white px-4 py-2.5 font-bold" title="정답·문제 글·힌트를 고쳐요. 고치면 학생 답을 다시 채점해요">
             ✏️ 정답 고치기
           </button>
+          <button onClick={() => setPreviewing(true)} className="rounded-xl border border-line bg-white px-4 py-2.5 font-bold" title="학생 태블릿에 보이는 문제 화면을 그대로 보고, 잘못된 문제를 바로 고쳐요">
+            👀 학생 화면
+          </button>
           <MoreMenu>
             <MenuItem onClick={() => setEditingSubject(assignment.subject ?? '')}>과목 바꾸기</MenuItem>
             <MenuItem onClick={() => setEditingSheet(true)}>📄 문제지 사진{assignment.sheet_pages?.length ? ` (${assignment.sheet_pages.length}쪽)` : ''}</MenuItem>
@@ -299,6 +304,18 @@ export default function BoardPage() {
           questions={questions}
           sheetPages={assignment.sheet_pages ?? []}
           onClose={() => setEditing(false)}
+          onSaved={(qs) => {
+            setQuestions(qs)
+            scheduleRefetch()
+          }}
+        />
+      )}
+      {previewing && (
+        <StudentPreview
+          questions={questions}
+          exam={exam}
+          sheetPages={assignment.sheet_pages ?? []}
+          onClose={() => setPreviewing(false)}
           onSaved={(qs) => {
             setQuestions(qs)
             scheduleRefetch()
@@ -657,7 +674,7 @@ function GridCell({ q, cell, exam = false, showMarks = true, dense = false, onFi
     ? { onClick: onFix, role: 'button', tabIndex: 0, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') onFix!() }, title: cell.pending ? '눌러서 바로 채점하기' : '눌러서 확정 바꾸기' }
     : {}
   const fixCls = fixable ? ' cursor-pointer hover:brightness-95' : ''
-  const last = q.type !== 'essay' && cell.lastAnswer != null ? answerText(q.type, cell.lastAnswer) : ''
+  const last = q.type !== 'essay' && cell.lastAnswer != null ? answerText(q.type, cell.lastAnswer, q.multi_choice) : ''
   // 촘촘히 보기는 칸에 기호만 있어서, 누르면 글자 설명과 학생이 쓴 답을 보여 줘요
   const peekProps = (full: string, answer: string) =>
     dense && !fixable && full && onPeek

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { friendly } from '../lib/errors'
 import { tell } from '../lib/dialog'
@@ -24,8 +24,19 @@ export default function HelpPanel(props: {
   now: number
   onChange: () => void
 }) {
-  const { assignmentId, questions, cells, nos, finishedNos, showHelpers = true, buddyOn = false, now, onChange } = props
+  const { assignmentId, questions, cells, nos, finishedNos, showHelpers = true, buddyOn = false, onChange } = props
   const [busy, setBusy] = useState<string | null>(null)
+  // 현황판은 15초마다 새로 그려서, "⏱ 1분 15초째"가 15초씩 뛰었어요.
+  // 기다리는 학생이 있을 때만 이 목록만 1초마다 새로 그려요 (현황판 나머지는 그대로)
+  const waiting = [...cells.values()].some((c) => c.help && !c.going)
+  const [tick, setTick] = useState(() => Date.now())
+  useEffect(() => {
+    if (!waiting) return
+    setTick(Date.now())
+    const t = window.setInterval(() => setTick(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [waiting])
+  const now = Math.max(props.now, tick)
 
   const groups: Group[] = []
   for (const q of questions) {

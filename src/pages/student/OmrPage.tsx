@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { ensureStudentSession } from '../../lib/studentSession'
 import { friendly } from '../../lib/errors'
 import { cellKey, deriveCells, emptyCell, type Cell, type EventRow } from '../../lib/derive'
-import { CIRCLED, TYPE_LABEL, answerText, correctText, explanationImageUrl, isExam, sheetLabel, type Question, type ReviewItem } from '../../lib/types'
+import { CIRCLED, TYPE_LABEL, answerText, correctText, explanationImageUrl, isExam, multiPicked, sheetLabel, type Question, type ReviewItem } from '../../lib/types'
 import PhotoCapture from '../../components/PhotoCapture'
 import HandwritingPad from '../../components/HandwritingPad'
 import HintDialog from '../../components/HintDialog'
@@ -192,7 +192,12 @@ export default function OmrPage() {
   // [아직 안 낸 문제]를 누르면 그 문제로 가서 잠깐 반짝여요
   const [jumpTo, setJumpTo] = useState<string | null>(null)
   const goTo = (qid: string) => {
-    document.getElementById(`q-${qid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const el = document.getElementById(`q-${qid}`)
+    // 위에 붙어 있는 배너("선생님이 오고 있어요")가 있으면 그 아래에 문제가 오게
+    const bar = document.querySelector<HTMLElement>('[data-top-banner]')
+    const sticky = bar && getComputedStyle(bar).position === 'sticky'
+    if (el && sticky) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - bar.offsetHeight - 24, behavior: 'smooth' })
+    else el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     setJumpTo(qid)
     window.setTimeout(() => setJumpTo((cur) => (cur === qid ? null : cur)), 2500)
   }
@@ -208,6 +213,11 @@ export default function OmrPage() {
   const hasUnsolved = questions.some((q) => {
     const c = cellOf(q)
     return !c.solved && !c.pending
+  })
+  // 선생님이 [🏃 가는 중]을 누른 문제: 화면 맨 위에 큰 배너로 (문제 카드 안 글만으로는 잘 안 보여서)
+  const goingQs = locked ? [] : questions.filter((q) => {
+    const c = cellOf(q)
+    return c.help && c.going
   })
   const showNudge =
     !exam && !locked && !anyHelp && hasUnsolved && !!lastActivity && nudgeDismissed !== lastActivity && now - Date.parse(lastActivity) >= 5 * 60_000
@@ -341,6 +351,30 @@ export default function OmrPage() {
       )}
       {exam && isOpen && !finished && (
         <p className="mb-4 rounded-2xl border-2 border-line bg-white p-3 text-lg sm:text-xl font-bold text-center">📝 시험이에요. 답은 [다 풀었어요]를 누르기 전까지 고칠 수 있어요.</p>
+      )}
+
+      {goingQs.length > 0 && (
+        <div
+          className={`${hasSheet ? 'lg:sticky lg:top-2' : 'sticky top-2'} z-20 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-accent px-5 py-4 text-white shadow-lg ring-4 ring-accent/25`}
+          role="status"
+          aria-live="polite"
+          data-top-banner
+        >
+          <span className="text-4xl motion-safe:animate-bounce" aria-hidden>🏃</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-2xl sm:text-3xl font-bold">선생님이 오고 있어요!</p>
+            <p className="text-lg">자리에서 기다려 주세요.</p>
+          </div>
+          {goingQs.map((q) => (
+            <button
+              key={q.id}
+              onClick={() => goTo(q.id)}
+              className="shrink-0 rounded-xl bg-white px-4 py-2 text-xl font-bold text-accent-dark"
+            >
+              {q.position}번 문제 보기
+            </button>
+          ))}
+        </div>
       )}
 
       {showNudge && (
@@ -495,7 +529,8 @@ function QuestionPrompt({ q }: { q: Question }) {
   )
 }
 
-function QuestionRow(props: {
+// 교사 화면 "👀 학생 화면 미리 보기"에서도 써요 (StudentPreview)
+export function QuestionRow(props: {
   highlight?: boolean
   q: Question
   cell: Cell
@@ -628,11 +663,15 @@ function QuestionRow(props: {
             </div>
           )}
 
-          {q.type === 'short' && q.blanks && q.blanks.length >= 2 && (
+          {q.type === 'short' && !!q.multi_choice && (
+            <MultiChoiceInputs q={q} n={q.multi_choice} cell={cell} busy={busy} disabled={disabled} exam={exam} showSubmit={!cell.solved && !locked} onSubmit={onSubmit} />
+          )}
+
+          {q.type === 'short' && !q.multi_choice && q.blanks && q.blanks.length >= 2 && (
             <BlankInputs q={q} blanks={q.blanks} cell={cell} busy={busy} disabled={disabled} showSubmit={!cell.solved && !locked} onSubmit={onSubmit} />
           )}
 
-          {q.type === 'short' && !(q.blanks && q.blanks.length >= 2) && (
+          {q.type === 'short' && !q.multi_choice && !(q.blanks && q.blanks.length >= 2) && (
             <form
               className="flex gap-2"
               onSubmit={(e) => {
@@ -806,8 +845,8 @@ function QuestionRow(props: {
       {review && (
         <div className="mt-4 rounded-xl bg-sky-light p-4 text-lg sm:text-xl flex flex-col gap-2 break-words">
           <div className="flex flex-wrap gap-x-8 gap-y-1">
-            <span>내 답: <b>{answerText(q.type, cell.lastAnswer)}</b></span>
-            <span>정답: <b className="text-accent">{correctText(q.type, review)}</b></span>
+            <span>내 답: <b>{answerText(q.type, cell.lastAnswer, q.multi_choice)}</b></span>
+            <span>정답: <b className="text-accent">{correctText(q.type, review, q.multi_choice)}</b></span>
           </div>
           {review.explanation && <p className="whitespace-pre-wrap">💡 {review.explanation}</p>}
           {review.explanation_image && (
@@ -842,6 +881,73 @@ function QuestionRow(props: {
 }
 
 // 빈칸이 여러 개인 문제: 칸마다 답 하나씩 넣으면 띄어 써서 하나로 보내요 ("546 728")
+const CIRCLED9 = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨']
+
+/** 모두 고르기: 번호를 여러 개 눌러 고르고 [확인]. 작은 번호부터 붙여 보내요 (①⑤ → "15") */
+function MultiChoiceInputs({ n, cell, busy, disabled, exam, showSubmit, onSubmit }: {
+  q: Question
+  n: number
+  cell: Cell
+  busy: boolean
+  disabled: boolean
+  exam: boolean
+  showSubmit: boolean
+  onSubmit: (answer: string) => void
+}) {
+  const [picks, setPicks] = useState<number[]>([])
+  const submitted = multiPicked(cell.lastAnswer)
+  const choosing = picks.length > 0 // 고르는 중이면 낸 답 표시는 잠깐 숨겨요
+  const toggle = (k: number) => setPicks((ps) => (ps.includes(k) ? ps.filter((x) => x !== k) : [...ps, k].sort((a, b) => a - b)))
+  return (
+    <div>
+      {showSubmit && <p className="mb-1.5 text-base sm:text-lg font-bold text-ink-soft">알맞은 것을 <u>모두</u> 눌러요</p>}
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {CIRCLED9.slice(0, Math.min(9, Math.max(2, n))).map((c, i) => {
+          const k = i + 1
+          const picked = showSubmit && picks.includes(k)
+          const was = !choosing && submitted.includes(k)
+          return (
+            <button
+              key={k}
+              type="button"
+              disabled={disabled}
+              onClick={() => toggle(k)}
+              aria-label={`${k}번 보기`}
+              aria-pressed={picked}
+              className={`w-13 h-13 text-3xl sm:w-16 sm:h-16 sm:text-4xl rounded-full leading-none border-2 ${
+                picked
+                  ? 'bg-accent-dark border-accent-dark text-white ring-4 ring-accent/30'
+                  : was
+                    ? exam
+                      ? 'bg-sky border-sky text-ink'
+                      : cell.lastCorrect
+                        ? 'bg-accent text-white border-accent'
+                        : 'bg-wrong-bg border-wrong text-wrong'
+                    : 'bg-sky-light border-line-soft'
+              } disabled:opacity-60 ${was ? 'disabled:opacity-100' : ''}`}
+            >
+              {c}
+            </button>
+          )
+        })}
+        {showSubmit && (
+          <button
+            type="button"
+            disabled={disabled || picks.length === 0}
+            onClick={() => {
+              onSubmit(picks.join(''))
+              setPicks([])
+            }}
+            className="shrink-0 h-13 sm:h-16 px-5 rounded-xl bg-accent text-white text-xl sm:text-2xl font-bold disabled:opacity-40"
+          >
+            {busy ? '⏳' : '확인'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function BlankInputs({ q, blanks, cell, busy, disabled, showSubmit, onSubmit }: {
   q: Question
   busy: boolean

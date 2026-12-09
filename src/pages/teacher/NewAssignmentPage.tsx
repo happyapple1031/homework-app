@@ -211,6 +211,21 @@ export default function NewAssignmentPage() {
         await ask('과제는 만들었지만 학생에게 보일 문제 글·그림을 넣지 못했어요.\nSupabase에서 019 SQL을 실행했는지 확인하고, 현황판 [✏️ 정답 고치기]에서 다시 넣어 주세요.', { ok: '현황판으로' })
       }
     }
+    // 모두 고르기 (023 SQL 전이면 알려 줘요)
+    if (drafts.some((d) => d.type === 'short' && d.multi)) {
+      const { data: qs } = await supabase.from('questions').select('id,position').eq('assignment_id', data).order('position')
+      let failed = false
+      for (const [i, q] of (qs ?? []).entries()) {
+        const d = drafts[i]
+        if (!d || d.type !== 'short' || !d.multi) continue
+        const { error: e4 } = await supabase.from('questions').update({ multi_choice: d.multi }).eq('id', q.id)
+        if (e4) failed = true
+      }
+      if (failed) {
+        setSaving(false)
+        await ask('과제는 만들었지만 "모두 고르기" 버튼을 켜지 못했어요.\nSupabase에서 023 SQL을 실행했는지 확인하고, 현황판 [✏️ 정답 고치기]에서 다시 켜 주세요.', { ok: '현황판으로' })
+      }
+    }
     setSaving(false)
     nav(`/teacher/assignment/${data}`)
   }
