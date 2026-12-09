@@ -20,24 +20,36 @@ function audio(): AudioContext | null {
   }
 }
 
-/** 짧은 "띵" 소리. times번 울려요 */
+// 종소리 한 음: 바탕음 + 배음(2·3·4.2배)을 같이 울리고 천천히 사라지게 → 클릭 소리가 아니라 "띵~"
+function bell(a: AudioContext, out: AudioNode, freq: number, t: number, len = 1.1) {
+  for (const [mul, vol] of [[1, 1], [2, 0.45], [3, 0.2], [4.2, 0.12]] as const) {
+    const o = a.createOscillator()
+    const g = a.createGain()
+    o.type = 'sine'
+    o.frequency.value = freq * mul
+    const end = t + len / mul ** 0.5 // 높은 배음은 더 빨리 사라져요
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008)
+    g.gain.exponentialRampToValueAtTime(0.0001, end)
+    o.connect(g).connect(out)
+    o.start(t)
+    o.stop(end + 0.05)
+  }
+}
+
+/** 초인종 같은 "띵~동" (2026-12-09: 짧은 "삑"이 클릭 소리 같다는 선생님 의견). times번 울려요 */
 export function ding(times = 1) {
   const a = audio()
   if (!a) return
+  // 여러 음이 겹쳐도 소리가 깨지지 않게 크기를 눌러 주고, 전체를 크게
+  const comp = a.createDynamicsCompressor()
+  const master = a.createGain()
+  master.gain.value = 0.8
+  comp.connect(master).connect(a.destination)
   for (let i = 0; i < times; i++) {
-    const t = a.currentTime + i * 0.28
-    for (const [freq, start] of [[880, 0], [1320, 0.09]] as const) {
-      const o = a.createOscillator()
-      const g = a.createGain()
-      o.type = 'sine'
-      o.frequency.value = freq
-      g.gain.setValueAtTime(0.0001, t + start)
-      g.gain.exponentialRampToValueAtTime(0.25, t + start + 0.02)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + start + 0.22)
-      o.connect(g).connect(a.destination)
-      o.start(t + start)
-      o.stop(t + start + 0.25)
-    }
+    const t = a.currentTime + 0.02 + i * 1.0
+    bell(a, comp, 784, t) // 솔 "띵"
+    bell(a, comp, 622, t + 0.38, 1.4) // 미♭ "동~"
   }
 }
 
