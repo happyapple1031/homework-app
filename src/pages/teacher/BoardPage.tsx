@@ -1,3 +1,4 @@
+import { fnErrorText } from '../../lib/fnError'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
@@ -876,9 +877,7 @@ function EssayCard({ item, onDone }: { item: PendingItem; onDone: () => void }) 
     setRetryError(null)
     const { error } = await supabase.functions.invoke('grade-essay', { body: { event_id: cell.lastPhotoId } })
     if (error) {
-      const ctx = (error as { context?: Response }).context
-      const body = ctx ? await ctx.text().catch(() => '') : ''
-      setRetryError(body || error.message)
+      setRetryError(await fnErrorText(error, 'grade-essay', '잠시 뒤 다시 누르거나, 선생님이 바로 채점해 주세요.'))
     }
     setRetrying(false)
     onDone()

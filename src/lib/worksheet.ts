@@ -1,6 +1,7 @@
 // 학습지·정답지 사진(PDF) → Gemini 분석 → 빠른 입력 글로 바꾸기
 // 결과를 빠른 입력 칸에 넣어서, 선생님이 미리 보기로 확인·수정한 뒤 문제 칸을 채워요.
 
+import { fnErrorText } from './fnError'
 import { supabase } from './supabase'
 import { downscale } from './image'
 import { CIRCLED } from './types'
@@ -97,17 +98,7 @@ async function prepare(file: File): Promise<{ mime: string; data: string }> {
 export async function analyzeWorksheet(files: File[], hint: string, split: SplitMode = 'number', topics: string[] = []): Promise<WorksheetResult> {
   const prepared = await Promise.all(files.map(prepare))
   const { data, error } = await supabase.functions.invoke('parse-worksheet', { body: { files: prepared, hint, split, topics } })
-  if (error) {
-    const ctx = (error as { context?: Response }).context
-    let msg = error.message
-    try {
-      const body = ctx ? await ctx.json() : null
-      if (body?.error) msg = body.error
-    } catch { /* 그대로 */ }
-    if (/not found|404/i.test(msg)) msg = '분석 함수(parse-worksheet)가 아직 배포되지 않았어요.'
-    if (msg === 'NOT_TEACHER') msg = '등록된 교사 계정만 쓸 수 있어요.'
-    throw new Error(msg)
-  }
+  if (error) throw new Error(await fnErrorText(error, 'parse-worksheet', '학습지를 2~3쪽씩 나눠서 올려 주세요.'))
   return data as WorksheetResult
 }
 

@@ -1,6 +1,7 @@
 // AI가 알려 준 문제 위치로 문제마다 그림을 저절로 잘라 넣기 (12/8)
 //  - ② 문제지 사진에 넣은 파일에 있는 문제만 잘라요 (정답지·종이로 푸는 과제는 그대로)
 //  - 위치가 조금 어긋날 수 있어서 둘레를 넉넉하게 잡고, 선생님이 이상한 것만 ✂️로 다시 잘라요
+import { fnErrorText } from './fnError'
 import type { Draft } from './drafts'
 import { boxToRect, cropImage, loadSheetImage, uploadPromptImage } from './sheet'
 import { supabase } from './supabase'
@@ -90,16 +91,7 @@ export async function locateOnSheet(sheetPages: string[], targets: LocateTarget[
   const { data, error } = await supabase.functions.invoke('parse-worksheet', {
     body: { mode: 'locate', files, questions: targets.map((t, i) => ({ i, ...t })) },
   })
-  if (error) {
-    const ctx = (error as { context?: Response }).context
-    let msg = error.message
-    try {
-      const body = ctx ? await ctx.json() : null
-      if (body?.error) msg = body.error
-    } catch { /* 그대로 */ }
-    if (msg === 'NOT_TEACHER') msg = '등록된 교사 계정만 쓸 수 있어요.'
-    throw new Error(msg)
-  }
+  if (error) throw new Error(await fnErrorText(error, 'parse-worksheet', '잠시 뒤 다시 누르거나, ✂️로 직접 잘라 주세요.'))
   // 함수를 다시 붙여 넣기 전(예전 버전)이면 locate를 모르고 학습지 읽기 결과(questions)를 돌려줘요
   if (!Array.isArray(data?.items)) throw new Error('서버 함수(parse-worksheet)를 대시보드에 다시 붙여 넣어야 쓸 수 있어요.')
   return placementsFromItems(targets.length, data.items)
