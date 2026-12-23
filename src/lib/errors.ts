@@ -26,6 +26,7 @@ const MSG: Record<string, string> = {
   HINT_WAIT: '조금만 더 스스로 해 보고 다음 힌트를 봐요.',
   HINT_LOCKED: '앞 힌트부터 차례로 봐요.',
   EXAM: '시험에서는 힌트를 볼 수 없어요.',
+  EXAM_SEAT: '시험에서는 번호를 바꿀 수 없어요. 선생님께 말해 주세요.',
   NOT_CLOSED: '선생님이 마감하면 결과를 볼 수 있어요.',
   MODE_LOCKED: '학생이 이미 답을 내서 연습/시험을 바꿀 수 없어요.',
   BAD_ACTION: '다시 시도해 주세요.',
@@ -42,6 +43,7 @@ export function friendly(err: unknown): string {
   if (msg.startsWith('ALREADY_SEATED:')) return `이 태블릿은 이미 ${msg.split(':')[1]}번으로 들어와 있어요.`
   if (msg.startsWith('BAD_QUESTION:')) return `${msg.split(':')[1]}번 문제의 정답을 확인해 주세요.`
   if (msg.startsWith('HAS_ANSWERS:')) return `${msg.split(':')[1]}번은 학생이 이미 답을 내서 단답형·서술형을 바꿀 수 없어요.`
+  if (/switch_seat/.test(msg)) return '아직 번호를 바꿀 수 없어요. 선생님께 말해 주세요. (027 SQL 실행 필요)'
   if (/change_question_type/.test(msg)) return 'Supabase에서 022 SQL을 먼저 실행해 주세요.'
   if (/my_record_seat|my_record_review_seat/.test(msg)) return 'Supabase에서 026 SQL을 먼저 실행해 주세요.'
   if (/my_record_class|my_record_review_class/.test(msg)) return 'Supabase에서 025 SQL을 먼저 실행해 주세요.'

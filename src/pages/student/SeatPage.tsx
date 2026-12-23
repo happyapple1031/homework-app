@@ -5,6 +5,7 @@ import { ensureStudentSession } from '../../lib/studentSession'
 import { friendly } from '../../lib/errors'
 import { SubjectChip } from '../../components/Subject'
 import { classNos } from '../../lib/studentNos'
+import { isExam } from '../../lib/types'
 
 // student_nos: 반 번호 목록 (020 SQL 전이면 없어서 1 ~ student_count)
 type Room = { title: string; subject?: string | null; is_open: boolean; student_count: number; student_nos?: number[] | null; taken: number[] }
@@ -15,6 +16,8 @@ export default function SeatPage() {
   const [room, setRoom] = useState<Room | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [moveTo, setMoveTo] = useState<number | null>(null)
+  // 이 태블릿을 다른 번호가 쓰고 있을 때: 두 번 물어보고 바꿔요 (step 1 → 2)
+  const [change, setChange] = useState<{ from: number; to: number; step: 1 | 2 } | null>(null)
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState<number | null>(null) // "N번 맞아요?" 확인 중인 번호
 
@@ -41,7 +44,26 @@ export default function SeatPage() {
     const { error } = await supabase.rpc('join_seat', { p_code: code, p_no: no })
     setBusy(false)
     if (!error) return nav(`/s/${code}/${no}`)
-    if (error.message.startsWith('ALREADY_SEATED:')) setMoveTo(Number(error.message.split(':')[1]))
+    if (error.message.startsWith('ALREADY_SEATED:')) {
+      const from = Number(error.message.split(':')[1])
+      setMoveTo(from)
+      // 시험은 친구 답이 보일 수 있어서 선생님만 바꿔 줘요 (서버도 막아요)
+      const { data } = await supabase.from('assignments').select('*').eq('room_code', code).maybeSingle()
+      if (data && !isExam(data)) return setChange({ from, to: no, step: 1 })
+      setError(`${friendly(error)} 번호를 바꾸려면 선생님께 말해 주세요.`)
+      return
+    }
+    setError(friendly(error))
+    loadRoom()
+  }
+
+  async function switchSeat(to: number) {
+    setChange(null)
+    setBusy(true)
+    setError(null)
+    const { error } = await supabase.rpc('switch_seat', { p_code: code, p_no: to })
+    setBusy(false)
+    if (!error) return nav(`/s/${code}/${to}`)
     setError(friendly(error))
     loadRoom()
   }
@@ -114,6 +136,52 @@ export default function SeatPage() {
           </div>
         </div>
       )}
+      {change && (
+        <ChangeDialog
+          key={change.step}
+          {...change}
+          onNo={() => setChange(null)}
+          onYes={() => (change.step === 1 ? setChange({ ...change, step: 2 }) : switchSeat(change.to))}
+        />
+      )}
     </main>
+  )
+}
+
+/** "번호를 바꿀까요?" 두 번 묻기. 같은 자리를 빠르게 두 번 눌러 지나치지 않게, 두 번째 [네]는 잠깐 뒤에 켜져요 */
+function ChangeDialog({ from, to, step, onNo, onYes }: { from: number; to: number; step: 1 | 2; onNo: () => void; onYes: () => void }) {
+  const [ready, setReady] = useState(step === 1)
+  useEffect(() => {
+    if (ready) return
+    const t = window.setTimeout(() => setReady(true), 1000)
+    return () => window.clearTimeout(t)
+  }, [ready])
+  return (
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/40 p-4" role="dialog" aria-modal="true" aria-label="번호 바꾸기 확인">
+      <div className="flex w-full max-w-md flex-col gap-5 rounded-2xl bg-white p-6 text-center break-keep">
+        <p className="flex items-center justify-center gap-4 font-display text-6xl short:text-4xl">
+          <span className="text-ink-soft">{from}</span>
+          <span className="text-4xl text-ink-soft" aria-hidden="true">→</span>
+          <span className="text-accent">{to}</span>
+        </p>
+        {step === 1 ? (
+          <>
+            <p className="text-2xl font-bold">이 태블릿은 지금 {from}번이 쓰고 있어요. {to}번으로 바꿀까요?</p>
+            <p className="text-lg text-ink-soft">{from}번이 낸 답은 지워지지 않아요.</p>
+          </>
+        ) : (
+          <>
+            <p className="text-2xl font-bold">정말 {to}번이 맞아요?</p>
+            <p className="text-lg text-ink-soft">친구 번호로 들어가면 안 돼요. 바꾸면 선생님 화면에도 {to}번으로 보여요.</p>
+          </>
+        )}
+        <div className="flex gap-3">
+          <button onClick={onNo} className="flex-1 rounded-2xl border-2 border-line py-4 text-2xl">아니요</button>
+          <button onClick={onYes} disabled={!ready} className="flex-1 rounded-2xl bg-accent py-4 text-2xl font-bold text-white disabled:opacity-40">
+            {step === 1 ? '네, 바꿔요' : `네, ${to}번이에요`}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
