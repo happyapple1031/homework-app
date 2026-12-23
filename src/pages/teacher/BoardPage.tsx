@@ -11,6 +11,7 @@ import { computeDurations, computeWaitInside, computeWaits, formatDuration, medi
 import { exportEventLog, exportSummary } from '../../lib/exportCsv'
 import { LogView, SummaryView } from '../../components/RecordViews'
 import SummaryCards from '../../components/SummaryCards'
+import SubmitStatus, { countStudent } from '../../components/SubmitStatus'
 import StuckPanel, { useStuckMinutes } from '../../components/StuckPanel'
 import { findStuck } from '../../lib/stuck'
 import TopicStats from '../../components/TopicStats'
@@ -237,6 +238,7 @@ export default function BoardPage() {
   const joined = seats.filter((s) => s.user_id).length
   const done = seats.filter((s) => s.finished_at).length
   const helpAny = [...cells.values()].some((c) => c.help)
+  const marksOn = !exam || showMarks // 시험에서 맞고 틀림을 감추면 맞은 개수도 감춰요
   const showStuck = assignment.is_open && joined > 0
 
   return (
@@ -466,6 +468,8 @@ export default function BoardPage() {
 
       {/* 수업 중: 넓은 화면은 왼쪽 "지금 갈 학생", 오른쪽 격자. 좁은 화면에서는 위아래로 */}
       {view === 'board' && (
+      <>
+      <SubmitStatus questions={questions} cells={cells} nos={nums} finishedNos={finishedNos} idleNos={idleNos} />
       <div className="grid gap-4 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] items-start">
         <aside
           className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto rounded-2xl border border-line-soft bg-white p-4 flex flex-col gap-4"
@@ -518,7 +522,7 @@ export default function BoardPage() {
         <table className="border-collapse text-center min-w-full">
           <thead className="sticky top-0 z-10 bg-sky-light">
             <tr>
-              <th className="sticky left-0 z-20 bg-sky-light px-3 py-2 text-left">번호</th>
+              <th className="sticky left-0 z-20 bg-sky-light px-3 py-2 text-left whitespace-nowrap">번호{marksOn && ' · 맞은 개수'}</th>
               {questions.map((q) => (
                 dense ? (
                   <th
@@ -557,10 +561,21 @@ export default function BoardPage() {
             )}
             {rowNos.map((n) => {
               const seat = seatByNo.get(n)
+              const score = countStudent(n, questions, cells)
               return (
                 <tr key={n} className="border-t border-line-soft">
                   <th className="sticky left-0 bg-white px-3 py-2 text-left whitespace-nowrap">
-                    <span className="text-xl font-bold tabular-nums">{n}</span>
+                    <span className="inline-block min-w-7 text-xl font-bold tabular-nums">{n}</span>
+                    {/* 맞은 개수: 옆으로 넘겨도 번호와 함께 붙어 있어요 */}
+                    {marksOn && (
+                      <span
+                        className="ml-1.5 inline-block rounded-lg bg-ok-cell px-2 py-0.5 font-bold tabular-nums text-accent-dark"
+                        title={`${questions.length}문제 중 ${score.correct}문제 맞음${score.pending ? ` · 서술형 ${score.pending}개는 아직 확인 전` : ''}`}
+                      >
+                        ○ {score.correct}<span className="font-normal">/{questions.length}</span>
+                      </span>
+                    )}
+                    {marksOn && score.pending > 0 && <span className="ml-1 text-sm font-bold text-ink-soft" title="선생님 확인을 기다리는 서술형">📝{score.pending}</span>}
                     {seat?.finished_at && <span className="ml-1.5 text-sm text-accent font-bold">{dense ? '✔' : '✔ 완료'}</span>}
                     {seat?.user_id && (
                       <button onClick={() => releaseSeat(seat)} className={`ml-1.5 text-ink-soft/70 underline ${dense ? 'text-xs' : 'text-sm'}`} title="이 번호를 다른 태블릿에서 다시 들어올 수 있게 풀어요">
@@ -587,18 +602,11 @@ export default function BoardPage() {
         </table>
       </div>
       {peek && <PeekBox peek={peek} onClose={() => setPeek(null)} />}
-      {idleNos.length > 0 && (
-        <div className="-mt-2 flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="font-bold text-ink-soft mr-1">아직 안 들어옴 {idleNos.length}명</span>
-          {idleNos.map((n) => (
-            <span key={n} className="rounded-full border border-dashed border-line bg-white px-2.5 py-0.5 tabular-nums text-ink-soft">{n}</span>
-          ))}
-        </div>
-      )}
 
       </>
         </div>
       </div>
+      </>
       )}
     </main>
   )

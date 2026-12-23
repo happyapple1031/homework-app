@@ -563,9 +563,12 @@ export function QuestionRow(props: {
 }) {
   const { highlight, q, cell, locked, busy, review, onSubmit, onPhoto, onEssayText, onHelp, seatId, queue, now, exam, peerHelp, sheetPages } = props
   const [hintOpen, setHintOpen] = useState(false)
-  // 🙋 버튼: 힌트가 있고 아직 요청 전이면 힌트부터, 이미 요청 중이면 취소
+  const [askCall, setAskCall] = useState(false) // "선생님을 부를까요?" 확인 중
+  // 🙋 버튼: 힌트가 있고 아직 요청 전이면 힌트부터, 이미 요청 중이면 취소.
+  // 힌트 창이 없으면 잘못 누른 것일 수 있어서 부르기 전에 한 번 더 물어봐요
   const pressHelp = () => {
     if (!exam && !cell.help && q.has_hint && seatId) setHintOpen(true) // 시험에서는 힌트 없이 바로 선생님을 불러요
+    else if (!cell.help) setAskCall(true)
     else onHelp()
   }
   // 선생님이 못 오고 있으면(도움 요청 3분 뒤, 가는 중 아님) 이 문제를 맞힌 친구 번호를 받아요 (30초마다 새로)
@@ -809,6 +812,27 @@ export function QuestionRow(props: {
       )}
       {!exam && q.has_hint && cell.hintSeen && !cell.solved && !locked && !cell.help && seatId && (
         <button onClick={() => setHintOpen(true)} className="mt-2 text-base text-accent underline">💡 힌트 다시 보기</button>
+      )}
+      {askCall && !cell.help && !cell.solved && !locked && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-ink/40 p-4" role="dialog" aria-modal="true" aria-label="선생님 부르기 확인">
+          <div className="flex w-full max-w-sm flex-col gap-5 rounded-2xl bg-white p-6 text-center">
+            <div className="text-5xl short:hidden" aria-hidden="true">🙋</div>
+            <p className="text-2xl font-bold break-keep">{q.position}번 문제, 선생님을 부를까요?</p>
+            <div className="flex gap-3">
+              <button onClick={() => setAskCall(false)} className="flex-1 rounded-2xl border-2 border-line py-4 text-2xl">아니요</button>
+              <button
+                onClick={() => {
+                  setAskCall(false)
+                  onHelp()
+                }}
+                disabled={busy}
+                className="flex-1 rounded-2xl bg-accent py-4 text-2xl font-bold text-white disabled:opacity-50"
+              >
+                네, 불러요
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {hintOpen && seatId && (
         <HintDialog
