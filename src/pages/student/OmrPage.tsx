@@ -4,9 +4,10 @@ import { supabase } from '../../lib/supabase'
 import { ensureStudentSession } from '../../lib/studentSession'
 import { friendly } from '../../lib/errors'
 import { cellKey, deriveCells, emptyCell, type Cell, type EventRow } from '../../lib/derive'
-import { CIRCLED, TYPE_LABEL, answerText, correctText, explanationImageUrl, isExam, multiPicked, sheetLabel, type Question, type ReviewItem } from '../../lib/types'
+import { CIRCLED, CIRCLED9, TYPE_LABEL, answerText, correctText, explanationImageUrl, isExam, multiPicked, sheetLabel, type Question, type ReviewItem } from '../../lib/types'
 import PhotoCapture from '../../components/PhotoCapture'
 import HandwritingPad from '../../components/HandwritingPad'
+import MatchLines from '../../components/MatchLines'
 import HintDialog from '../../components/HintDialog'
 import { SubjectChip } from '../../components/Subject'
 import SheetViewer from '../../components/SheetViewer'
@@ -614,6 +615,7 @@ export function QuestionRow(props: {
   }
   const cameraRef = useRef<HTMLInputElement>(null)
   const disabled = cell.solved || locked || busy
+  const matching = q.type === 'short' ? q.matching : null
   // ⌨️ 타자 칸이 열려 있으면 문제 글·그림을 답 칸 바로 위로 옮겨요 (키보드가 올라와도 문제와 답이 같이 보이게)
   const typingOpen = q.type === 'essay' && typing && !cell.solved && !locked
 
@@ -630,7 +632,7 @@ export function QuestionRow(props: {
           {sheetLabel(q) && (
             <div className="mt-0.5 mb-1 inline-block rounded-xl bg-sky-light px-1.5 text-sm sm:text-base font-bold leading-snug break-keep" title="학습지에 적힌 번호">📄 {sheetLabel(q)}</div>
           )}
-          <div className="text-sm sm:text-base text-ink-soft">{TYPE_LABEL[q.type]}</div>
+          <div className="text-sm sm:text-base text-ink-soft">{matching ? '선 잇기' : TYPE_LABEL[q.type]}</div>
         </div>
 
         {/* 휴대폰 세로에서는 답 칸이 번호 아래 줄로 내려가요 */}
@@ -682,15 +684,28 @@ export function QuestionRow(props: {
             </div>
           )}
 
-          {q.type === 'short' && !!q.multi_choice && (
+          {matching && (
+            <MatchLines
+              matching={matching}
+              answer={cell.lastAnswer}
+              solved={cell.solved}
+              wrong={!exam && cell.attempts > 0 && !cell.solved}
+              busy={busy}
+              disabled={disabled}
+              showSubmit={!cell.solved && !locked}
+              onSubmit={onSubmit}
+            />
+          )}
+
+          {q.type === 'short' && !matching && !!q.multi_choice && (
             <MultiChoiceInputs q={q} n={q.multi_choice} cell={cell} busy={busy} disabled={disabled} exam={exam} showSubmit={!cell.solved && !locked} onSubmit={onSubmit} />
           )}
 
-          {q.type === 'short' && !q.multi_choice && q.blanks && q.blanks.length >= 2 && (
+          {q.type === 'short' && !matching && !q.multi_choice && q.blanks && q.blanks.length >= 2 && (
             <BlankInputs q={q} blanks={q.blanks} cell={cell} busy={busy} disabled={disabled} showSubmit={!cell.solved && !locked} onSubmit={onSubmit} />
           )}
 
-          {q.type === 'short' && !q.multi_choice && !(q.blanks && q.blanks.length >= 2) && (
+          {q.type === 'short' && !matching && !q.multi_choice && !(q.blanks && q.blanks.length >= 2) && (
             <form
               className="flex gap-2"
               onSubmit={(e) => {
@@ -886,8 +901,8 @@ export function QuestionRow(props: {
       {review && (
         <div className="mt-4 rounded-xl bg-sky-light p-4 text-lg sm:text-xl flex flex-col gap-2 break-words">
           <div className="flex flex-wrap gap-x-8 gap-y-1">
-            <span>내 답: <b>{answerText(q.type, cell.lastAnswer, q.multi_choice)}</b></span>
-            <span>정답: <b className="text-accent">{correctText(q.type, review, q.multi_choice)}</b></span>
+            <span>내 답: <b>{answerText(q.type, cell.lastAnswer, q.multi_choice, q.matching)}</b></span>
+            <span>정답: <b className="text-accent">{correctText(q.type, review, q.multi_choice, q.matching)}</b></span>
           </div>
           {review.explanation && <p className="whitespace-pre-wrap">💡 {review.explanation}</p>}
           {review.explanation_image && (
@@ -921,9 +936,6 @@ export function QuestionRow(props: {
     </li>
   )
 }
-
-// 빈칸이 여러 개인 문제: 칸마다 답 하나씩 넣으면 띄어 써서 하나로 보내요 ("546 728")
-const CIRCLED9 = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨']
 
 /** 모두 고르기: 번호를 여러 개 눌러 고르고 [확인]. 작은 번호부터 붙여 보내요 (①⑤ → "15") */
 function MultiChoiceInputs({ n, cell, busy, disabled, exam, showSubmit, onSubmit }: {
@@ -990,6 +1002,7 @@ function MultiChoiceInputs({ n, cell, busy, disabled, exam, showSubmit, onSubmit
   )
 }
 
+/** 빈칸이 여러 개인 문제: 칸마다 답 하나씩 넣으면 띄어 써서 하나로 보내요 ("546 728") */
 function BlankInputs({ q, blanks, cell, busy, disabled, showSubmit, onSubmit }: {
   q: Question
   busy: boolean

@@ -1,5 +1,6 @@
 // 학생별 기록 (024 SQL): 선생님 "학생별 기록"과 학생 "내 기록"이 같이 써요
 import type { QType } from './types'
+import type { Matching } from './matching'
 
 export type RecordQuestion = {
   id: string
@@ -37,6 +38,7 @@ export type RecordReview = {
   type: QType
   topic: string | null
   multi_choice: number | null
+  matching?: Matching | null // 선 잇기 (028 SQL 전에는 없어요)
   prompt_text: string | null
   my_answer: string | null
   my_kind: 'answer' | 'photo' | null

@@ -14,12 +14,15 @@
 //  11 546 728 칸: 2          → "칸:" 빈칸 2개 (학생 화면에 답 칸 2개, 순서 상관없이 채점). 정답은 빈칸 수만큼 띄어 써요
 //  12 3 5 칸: (1) (2)        → 이름 있는 빈칸 (학습지에 (1)(2)·㉠㉡이 있을 때). 순서까지 맞아야 정답
 //  13 15 고르기: 5          → 모두 고르기 (학생 화면에 ①~⑤ 버튼, 여러 개 골라요). 정답은 번호를 붙여서(①⑤ → 15)
+//  14 874-541→333 / 593-242→351 잇기: → 선 잇기 (맞는 짝끼리 → 또는 ->). "잇기:" 뒤에 오른쪽 카드 차례를 적으면(351 / 333)
+//                              그 차례대로, 비워 두면 섞어서 학생 화면에 보여요
 //   7 1/2                   → 분수 속 /는 나누지 않아요 (정답을 나눌 땐 " / "처럼 띄어 쓰거나 쉼표)
 //   # 로 시작하는 줄은 메모 (무시)
 //
 // 줄 앞 번호(1, 1., 1), 1번)는 있어도 없어도 돼요. 문제 순서는 줄 순서예요.
 
 import type { QType } from './types'
+import { encodeLinks, matchingProblem, shufflePairs, type Matching } from './matching'
 
 export type ParsedQuestion = {
   line: number // 몇 번째 줄인지 (1부터)
@@ -38,6 +41,7 @@ export type ParsedQuestion = {
   label: string // 학습지 번호 (예: "4-(1)")
   blanks: string // 빈칸 (예: "2", "(1) (2)"). 없으면 ""
   multi?: number | null // 모두 고르기: 보기 개수 (예: 5 → ①~⑤)
+  matching?: Matching | null // 선 잇기 카드 (정답은 accepted에 이은 순서 "21")
   checkNote: string | null // "# ⚠️" 메모가 바로 위에 있던 문제 (학습지 분석이 확인해 달라고 한 것)
 }
 
@@ -53,6 +57,8 @@ const circleIndex = (s: string) => {
   if (i >= 0) return i + 1
   return null
 }
+
+const SHUFFLE = '섞기' // "잇기:" 뒤가 비었을 때
 
 function splitNumber(line: string): { no: number | null; rest: string } {
   // "1번 ③", "1. 92", "1) 서술: …", "1 ③", "1③"
@@ -75,17 +81,32 @@ export function splitAnswers(s: string): string[] {
 }
 
 /** "모범답안 기준: … 문제: … 해설: … 힌트: …" → 이름표별로 나누기 */
-function splitLabels(s: string): { head: string; 기준: string; 문제: string; 해설: string; 힌트: string; 힌트2: string; 힌트3: string; 유형: string; 학습지: string; 칸: string; 고르기: string } {
-  const out = { head: '', 기준: '', 문제: '', 해설: '', 힌트: '', 힌트2: '', 힌트3: '', 유형: '', 학습지: '', 칸: '', 고르기: '' }
+function splitLabels(s: string): { head: string; 기준: string; 문제: string; 해설: string; 힌트: string; 힌트2: string; 힌트3: string; 유형: string; 학습지: string; 칸: string; 고르기: string; 잇기: string } {
+  const out = { head: '', 기준: '', 문제: '', 해설: '', 힌트: '', 힌트2: '', 힌트3: '', 유형: '', 학습지: '', 칸: '', 고르기: '', 잇기: '' }
   // "칸:"은 "빈칸:"처럼 낱말 속에 있으면 이름표로 보지 않아요
-  const parts = s.split(/\s*(기준|문제|해설|힌트[1-3]?|유형|학습지|(?<![가-힣])칸|(?<![가-힣])고르기)\s*[:：]\s*/)
+  const parts = s.split(/\s*(기준|문제|해설|힌트[1-3]?|유형|학습지|(?<![가-힣])칸|(?<![가-힣])고르기|(?<![가-힣])잇기)\s*[:：]\s*/)
   out.head = parts[0].trim()
   for (let i = 1; i < parts.length; i += 2) {
-    const key = (parts[i] === '힌트1' ? '힌트' : parts[i]) as '기준' | '문제' | '해설' | '힌트' | '힌트2' | '힌트3' | '유형' | '학습지' | '칸' | '고르기'
+    const key = (parts[i] === '힌트1' ? '힌트' : parts[i]) as '기준' | '문제' | '해설' | '힌트' | '힌트2' | '힌트3' | '유형' | '학습지' | '칸' | '고르기' | '잇기'
     // "고르기:" 뒤가 비어 있어도 고르기로 봐요 (보기 5개)
-    out[key] = [out[key], (parts[i + 1] ?? '').trim() || (key === '고르기' ? '5' : '')].filter(Boolean).join(' ')
+    out[key] = [out[key], (parts[i + 1] ?? '').trim() || (key === '고르기' ? '5' : key === '잇기' ? SHUFFLE : '')].filter(Boolean).join(' ')
   }
   return out
+}
+
+/** "874-541→333 / 593-242→351" + 오른쪽 카드 차례 → 선 잇기. 문제가 있으면 이유 */
+function matchingOf(body: string, order: string): { matching: Matching; answer: string } | string {
+  const pairs = splitAnswers(body).map((p) => p.split(/\s*(?:→|->|=>|↔)\s*/).map((s) => s.trim()))
+  if (pairs.length < 2 || pairs.some((p) => p.length !== 2 || !p[0] || !p[1])) return '선 잇기는 맞는 짝을 →로 이어 적어 주세요 (예: 874-541→333 / 593-242→351 잇기:).'
+  const shuffled = shufflePairs(pairs as [string, string][])
+  const right = order === SHUFFLE ? null : splitAnswers(order)
+  if (right) {
+    // 적어 준 오른쪽 차례가 짝과 다르면 어느 카드인지 몰라서 알려 줘요
+    if (right.length !== pairs.length || pairs.some((p) => !right.includes(p[1]))) return '"잇기:" 뒤의 카드가 짝의 오른쪽과 달라요. 비워 두면 알아서 섞어요.'
+    shuffled.matching.right = right
+    shuffled.answer = encodeLinks(pairs.map((p) => right.indexOf(p[1]) + 1))
+  }
+  return matchingProblem(shuffled.matching, shuffled.answer) ?? shuffled
 }
 
 /** "고르기:" 값 → 보기 개수 (없으면 null) */
@@ -164,6 +185,17 @@ export function parseQuickInput(text: string): ParseResult {
     if (circled || choiceWord) {
       const v = circled ?? circleIndex(choiceWord![1]) ?? Number(choiceWord![1])
       questions.push({ ...base, type: 'choice', choice: v })
+      return
+    }
+
+    // 선 잇기: 학생 화면에 왼쪽·오른쪽 카드
+    if (labels.잇기) {
+      const m = matchingOf(body.replace(/^단답형?\s*[:：]?\s*/, ''), labels.잇기)
+      if (typeof m === 'string') {
+        errors.push({ line: lineNo, text: line, message: m })
+        return
+      }
+      questions.push({ ...base, type: 'short', accepted: [m.answer], blanks: '', matching: m.matching })
       return
     }
 

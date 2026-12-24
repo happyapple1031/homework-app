@@ -89,7 +89,7 @@ export default function StudentPreview({ questions, exam, sheetPages, onClose, o
                 <div className="flex flex-wrap items-center gap-2 px-1">
                   {t && (
                     <span className={`rounded-full px-3 py-1 text-sm font-bold ${t.ok == null ? 'bg-sky-light text-ink' : t.ok ? 'bg-ok-bg text-accent-dark' : 'bg-wrong-bg text-wrong'}`}>
-                      미리 보기: "{answerText(q.type, t.answer, q.multi_choice)}" → {t.ok == null ? '선생님이 채점해요' : t.ok ? '○ 정답으로 채점돼요' : '✗ 오답으로 채점돼요'}
+                      미리 보기: "{answerText(q.type, t.answer, q.multi_choice, q.matching)}" → {t.ok == null ? '선생님이 채점해요' : t.ok ? '○ 정답으로 채점돼요' : '✗ 오답으로 채점돼요'}
                     </span>
                   )}
                   <button onClick={() => setFixing(q)} className="ml-auto rounded-xl border border-line bg-white px-3 py-1.5 text-sm font-bold">

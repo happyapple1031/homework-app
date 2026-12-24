@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { friendly } from '../../lib/errors'
 import { TYPE_LABEL, cleanSubject, guessSubject, lastSubject, rememberSubject, type Mode, type QType } from '../../lib/types'
 import { draftFromStored, isBlank, missingOf, newDraft, promptPatch, toPayload, type Draft } from '../../lib/drafts'
+import { cleanMatching } from '../../lib/matching'
 import QuestionCard from '../../components/QuestionCard'
 import ImportDialog, { type ImportMode } from '../../components/ImportDialog'
 import { ask } from '../../lib/dialog'
@@ -171,6 +172,15 @@ export default function NewAssignmentPage() {
     if (checkCount > 0 && !(await ask(`정답 확인이 필요한 문제가 ${checkCount}개 있어요 (노란색).\n그래도 저장할까요? 저장한 뒤에도 현황판의 [정답 고치기]로 고칠 수 있어요.`, { ok: '그래도 저장' }))) return
     setSaving(true)
     setError(null)
+    // 선 잇기를 저장할 칸이 없으면 학생이 풀 수 없으니, 만들기 전에 먼저 봐요 (028 SQL)
+    const hasMatching = drafts.some((d) => d.type === 'short' && d.matching)
+    if (hasMatching) {
+      const { error: e0 } = await supabase.from('questions').select('matching').limit(1)
+      if (e0) {
+        setSaving(false)
+        return setError(/matching/.test(e0.message) ? '선 잇기 문제가 있어요. Supabase에서 028 SQL을 먼저 실행한 뒤 다시 저장해 주세요.' : friendly(e0))
+      }
+    }
     const { data, error } = await supabase.rpc('create_assignment', { p_class: targetClass, p_title: title, p_questions: drafts.map(toPayload) })
     if (error) {
       setSaving(false)
@@ -224,6 +234,21 @@ export default function NewAssignmentPage() {
       if (failed) {
         setSaving(false)
         await ask('과제는 만들었지만 "모두 고르기" 버튼을 켜지 못했어요.\nSupabase에서 023 SQL을 실행했는지 확인하고, 현황판 [✏️ 정답 고치기]에서 다시 켜 주세요.', { ok: '현황판으로' })
+      }
+    }
+    // 선 잇기 카드 (028 SQL)
+    if (hasMatching) {
+      const { data: qs, error: e5 } = await supabase.from('questions').select('id,position').eq('assignment_id', data).order('position')
+      let failed = !!e5
+      for (const [i, q] of (qs ?? []).entries()) {
+        const d = drafts[i]
+        if (!d || d.type !== 'short' || !d.matching) continue
+        const { error: e6 } = await supabase.from('questions').update({ matching: cleanMatching(d.matching) }).eq('id', q.id)
+        if (e6) failed = true
+      }
+      if (failed) {
+        setSaving(false)
+        await ask('과제는 만들었지만 "선 잇기" 카드를 넣지 못했어요.\n이 과제를 지우고, 인터넷을 확인한 뒤 다시 만들어 주세요.', { ok: '현황판으로' })
       }
     }
     setSaving(false)

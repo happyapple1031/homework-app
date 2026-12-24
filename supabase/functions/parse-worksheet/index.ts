@@ -163,7 +163,12 @@ const RULE1_BLANK = `1. 문제지에 적힌 번호 순서대로, 학생이 답�
    - label에는 학생이 학습지에서 그 칸을 찾을 수 있는 짧은 이름(20자 이내)을 꼭 쓰세요.
      빈칸이 하나면 "4", 학습지에 (1)(2)가 있으면 "4-(1)", 번호가 없는 빈칸 여러 개면 "5-위", "5-아래 왼쪽", "5-㉠"처럼 자리를 쓰세요.
    - 빈칸 순서는 학습지의 (1)(2) 순서, 없으면 위→아래, 왼쪽→오른쪽.`
-const MATCHING_NUMBER = `   - "matching" (선으로 잇기): 나누지 말고 한 문제로. answers에는 위(왼쪽) 항목부터 차례로, 이어지는 쪽에 적힌 기호나 수를 띄어 써서 하나로 (예: "ㄴ ㄷ ㄱ", "2958 3096 2504"). blanks에는 왼쪽 항목 이름을 짧게(10자 이내, 띄어쓰기 없이) 차례로 쓰세요 (예: ["23×4", "31×5", "42×2"]).`
+const MATCHING_NUMBER = `   - "matching" (선으로 잇기): 나누지 말고 한 문제로. answers에는 위(왼쪽) 항목부터 차례로, 이어지는 쪽에 적힌 기호나 수를 띄어 써서 하나로 (예: "ㄴ ㄷ ㄱ", "2958 3096 2504"). blanks에는 왼쪽 항목 이름을 짧게(10자 이내, 띄어쓰기 없이) 차례로 쓰세요 (예: ["23×4", "31×5", "42×2"]).
+     그리고 학생이 앱에서 직접 선을 그을 수 있게 카드도 쓰세요.
+     match_left: 왼쪽(위쪽) 카드에 적힌 글자를 인쇄된 차례대로. match_right: 오른쪽(아래쪽) 카드에 적힌 글자를 인쇄된 차례대로 (정답 차례로 바꾸지 마세요).
+     match_links: 왼쪽 카드마다 이어지는 오른쪽 카드가 몇 번째인지(첫 번째가 1).
+     예: 왼쪽이 위부터 874-541, 593-242이고 오른쪽이 위부터 351, 333이면 match_left ["874-541", "593-242"], match_right ["351", "333"], match_links [2, 1].
+     카드가 그림이거나, 왼쪽과 오른쪽 개수가 다르거나, 한 카드에 선이 여러 개 이어지면 match_left·match_right·match_links를 모두 비우세요.`
 const MATCHING_BLANK = `   - "matching" (선으로 잇기): 왼쪽(위쪽) 항목마다 문제 하나로 나누세요. label은 "9-(1)"처럼, answers에는 그 항목과 이어지는 쪽에 적힌 수·낱말·기호를 쓰세요.`
 
 function buildPrompt(split: 'number' | 'blank', hint: string, topics: string[] = []) {
@@ -226,6 +231,7 @@ const PROMPT = `당신은 초등학교 3학년 담임교사를 돕는 보조 교
 // 풀이(work)가 답(answers)보다 먼저 나오게 순서를 정해요. (먼저 풀고 나서 답을 쓰게)
 const QUESTION_PROPS = [
   'no', 'label', 'prompt', 'format', 'work', 'type', 'choice', 'choices', 'answers', 'blanks',
+  'match_left', 'match_right', 'match_links',
   'model_answer', 'rubric', 'explanation', 'hints', 'topic', 'needs_check', 'note', 'file', 'page', 'box',
 ]
 const RESPONSE_SCHEMA = {
@@ -248,6 +254,9 @@ const RESPONSE_SCHEMA = {
           choices: { type: 'ARRAY', items: { type: 'INTEGER' } },
           answers: { type: 'ARRAY', items: { type: 'STRING' } },
           blanks: { type: 'ARRAY', items: { type: 'STRING' } },
+          match_left: { type: 'ARRAY', items: { type: 'STRING' } },
+          match_right: { type: 'ARRAY', items: { type: 'STRING' } },
+          match_links: { type: 'ARRAY', items: { type: 'INTEGER' } },
           model_answer: { type: 'STRING' },
           rubric: { type: 'STRING' },
           explanation: { type: 'STRING' },
@@ -345,6 +354,10 @@ async function analyzeOnce(apiKey: string, model: string, files: InFile[], promp
       answers: Array.isArray(q.answers) ? q.answers.map((a) => String(a).trim()).filter(Boolean).slice(0, 10) : [],
       // 빈칸 이름 (이름 없는 칸은 ""). 띄어쓰기는 빼요
       blanks: Array.isArray(q.blanks) ? q.blanks.map((b) => String(b ?? '').replace(/\s+/g, '').slice(0, 10)).slice(0, 10) : [],
+      // 선 잇기 카드 (12/24). 짝이 맞는지는 앱이 확인해요
+      match_left: cardList(q.match_left),
+      match_right: cardList(q.match_right),
+      match_links: Array.isArray(q.match_links) ? q.match_links.map(Number).filter((n) => Number.isInteger(n)).slice(0, 10) : [],
       model_answer: String(q.model_answer ?? ''),
       rubric: String(q.rubric ?? ''),
       prompt: String(q.prompt ?? ''),
@@ -361,6 +374,8 @@ async function analyzeOnce(apiKey: string, model: string, files: InFile[], promp
   })
   return { title: String(parsed.title ?? ''), has_answer_key: !!parsed.has_answer_key, questions, model }
 }
+
+const cardList = (v: unknown) => (Array.isArray(v) ? v.map((s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 30)).slice(0, 10) : [])
 
 // [ymin, xmin, ymax, xmax] (0~1000) 네모가 말이 되는지 보고, 아니면 위치를 비워요
 function cleanBox(q: Record<string, unknown>, fileCount: number) {

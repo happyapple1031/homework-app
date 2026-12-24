@@ -7,6 +7,7 @@ import { SOURCE_LABEL, answerSummary, isNumeric, missingOf, type Draft } from '.
 import HintFields from './HintFields'
 import PromptFields from './PromptFields'
 import MultiPicker from './MultiPicker'
+import MatchEditor from './MatchEditor'
 import { sheetUrl } from '../lib/sheet'
 
 const Req = () => (
@@ -121,8 +122,9 @@ export default function QuestionCard(props: {
 
           {d.type === 'short' && (
             <div className="flex flex-col gap-2">
-              <MultiPicker multi={d.multi} acceptedText={d.acceptedText} onChange={(patch) => changeAnswer(patch)} />
-              {!d.multi && (<>
+              {!d.matching && <MultiPicker multi={d.multi} acceptedText={d.acceptedText} onChange={(patch) => changeAnswer(patch)} />}
+              {!d.multi && <MatchEditor matching={d.matching} acceptedText={d.acceptedText} blanks={d.blanks} onChange={(patch) => changeAnswer(patch)} />}
+              {!d.multi && !d.matching && (<>
               <label className="flex flex-col gap-1">
                 <span className="text-sm text-ink-soft">정답<Req /> (여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)</span>
                 <textarea value={d.acceptedText} onChange={(e) => changeAnswer({ acceptedText: e.target.value })} rows={2} placeholder={'92\n92개'} className="rounded-xl border border-line px-3 py-2" />

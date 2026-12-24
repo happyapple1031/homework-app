@@ -4,6 +4,7 @@ import { friendly } from '../lib/errors'
 import { parseQuickInput } from '../lib/quickInput'
 import { analyzeWorksheet, toQuickInputText, type SplitMode, type WorksheetResult } from '../lib/worksheet'
 import { CIRCLED, TYPE_LABEL } from '../lib/types'
+import { matchingText } from '../lib/matching'
 import { answerSummary, draftFromParsed, draftFromStored, type Draft } from '../lib/drafts'
 import { sheetUrl, uploadSheetFilesByFile } from '../lib/sheet'
 import { autoCropDrafts, placementsFor } from '../lib/autoCrop'
@@ -32,6 +33,7 @@ const EXAMPLES: [string, string][] = [
   ['6 15', '모두 고르기(①⑤)는 번호를 붙여 써요. 쉼표는 정답을 나눠요'],
   ['7 546 728 칸: 2', '빈칸 2개: 학생 화면에 답 칸 2개, 순서 상관없이 맞아요'],
   ['8 3 5 칸: (1) (2)', '학습지 빈칸에 (1)(2)·㉠㉡이 있으면 이름을 붙여요 (순서대로 채점)'],
+  ['10 5+2→7 / 9-1→8 잇기:', '선 잇기: 맞는 짝을 →나 ->로 적어요. 학생 화면에는 오른쪽이 섞여요'],
 ]
 
 // 문제 가져오기 작은 창: 가져온 문제는 목록의 정해진 자리(맨 뒤 또는 "여기에 넣기")에 들어가요
@@ -242,6 +244,8 @@ function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
             <button type="button" onClick={() => insertSymbol(' 유형: ')} className="rounded-xl border border-line px-2 py-1 text-sm">유형:</button>
             <button type="button" onClick={() => insertSymbol(' 학습지: ')} className="rounded-xl border border-line px-2 py-1 text-sm">학습지:</button>
             <button type="button" onClick={() => insertSymbol(' 칸: 2')} className="rounded-xl border border-line px-2 py-1 text-sm" title="빈칸이 여러 개인 문제">칸:</button>
+            <button type="button" onClick={() => insertSymbol('→')} className="rounded-xl border border-line px-2 py-1 text-sm" aria-label="화살표 넣기">→</button>
+            <button type="button" onClick={() => insertSymbol(' 잇기: ')} className="rounded-xl border border-line px-2 py-1 text-sm" title="선으로 잇는 문제">잇기:</button>
           </div>
           <textarea
             ref={areaRef}
@@ -278,7 +282,7 @@ function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
                   <b className="w-9">{i + 1}번</b>
                   <span className="w-12 text-ink-soft">{TYPE_LABEL[q.type]}</span>
                   <span className="flex-1 min-w-0 break-words">
-                    {q.type === 'choice' ? (q.choice ? CIRCLED[q.choice - 1] : '?') : q.type === 'short' ? q.accepted.join(' 또는 ') : q.model_answer}
+                    {q.type === 'choice' ? (q.choice ? CIRCLED[q.choice - 1] : '?') : q.type === 'short' ? (q.matching ? `[선 잇기] ${matchingText(q.matching, q.accepted[0])}` : q.accepted.join(' 또는 ')) : q.model_answer}
                     {q.label && <span className="ml-1.5 rounded-full bg-white px-2 text-sm">📄 학습지 {q.label}</span>}
                     {q.type === 'short' && q.blanks && <span className="ml-1.5 rounded-full bg-white px-2 text-sm">▭ 빈칸 {q.blanks}</span>}
                     {q.topic && <span className="ml-1.5 rounded-full bg-white px-2 text-sm">🏷 {q.topic}</span>}

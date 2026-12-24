@@ -6,6 +6,8 @@ import { compactHints } from '../lib/drafts'
 import HintFields from './HintFields'
 import PromptFields from './PromptFields'
 import MultiPicker from './MultiPicker'
+import MatchEditor from './MatchEditor'
+import { cleanMatching, matchingProblem, matchingText, type Matching } from '../lib/matching'
 import { CIRCLED, TYPE_LABEL, blanksMismatch, blanksText, parseBlanks, sheetLabel, type Question } from '../lib/types'
 
 type KeyRow = {
@@ -38,6 +40,7 @@ type Draft = {
   label: string // 학습지 번호
   blanks: string // 빈칸 (예: "2", "(1) (2)")
   multi: number | null // 모두 고르기 보기 개수 (023 SQL)
+  matching: Matching | null // 선 잇기 카드 (028 SQL)
   original: string // 바뀌었는지 비교용
 }
 
@@ -92,6 +95,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
               label: q.label ?? '',
               blanks: blanksText(q.blanks),
               multi: q.multi_choice ?? null,
+              matching: q.matching ?? null,
             }
             return { q, ...base, original: snapshot(base) }
           }),
@@ -114,6 +118,12 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
     setError(null)
     // 빈칸 수와 정답 조각 수가 맞는지 먼저 봐요 ("다시 채점할까요?"에 답한 뒤에 막히지 않게)
     for (const d of changed) {
+      if (d.type === 'short' && d.matching) {
+        const bad = matchingProblem(cleanMatching(d.matching), d.acceptedText.split('\n')[0]?.trim() ?? '')
+        if (!bad) continue
+        setOpen((o) => new Set(o).add(d.q.id))
+        return setError(`${d.q.position}번: ${bad}`)
+      }
       if (d.type === 'short' && d.multi && !/^[1-9]+$/.test(d.acceptedText.split('\n')[0]?.trim() ?? '')) {
         setOpen((o) => new Set(o).add(d.q.id))
         return setError(`${d.q.position}번: 모두 고르기는 정답 번호를 눌러 골라 주세요`)
@@ -127,6 +137,14 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
       }
     }
     setSaving(true)
+    // 선 잇기를 저장할 칸이 없으면 정답만 바뀌어 버리니까, 고치기 전에 먼저 봐요 (028 SQL)
+    if (changed.some((d) => d.type === 'short' && d.matching)) {
+      const { error: e0 } = await supabase.from('questions').select('matching').limit(1)
+      if (e0) {
+        setSaving(false)
+        return setError(/matching/.test(e0.message) ? '선 잇기를 쓰려면 Supabase에서 028 SQL을 먼저 실행해 주세요.' : friendly(e0))
+      }
+    }
     let regraded = 0
     const keyChanged = changed.some((d) => {
       const o = JSON.parse(d.original)
@@ -148,7 +166,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
         p_key: {
           choice: d.choice,
           accepted,
-          numeric_input: d.type === 'short' && !d.multi && d.numeric,
+          numeric_input: d.type === 'short' && !d.multi && !d.matching && d.numeric,
           model_answer: d.model_answer,
           rubric: d.rubric,
           prompt: d.prompt,
@@ -156,7 +174,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
           ...compactHints(d),
           topic: d.topic,
           label: d.label,
-          blanks: d.type === 'short' && !d.multi ? parseBlanks(d.blanks) : null,
+          blanks: d.type === 'short' && !d.multi && !d.matching ? parseBlanks(d.blanks) : null,
         },
       })
       if (error) {
@@ -173,6 +191,15 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
           return setError(`${d.q.position}번: 모두 고르기를 저장하지 못했어요. ${/multi_choice/.test(e3.message) ? 'Supabase에서 023 SQL을 먼저 실행해 주세요.' : friendly(e3)}`)
         }
       }
+      // 선 잇기 켜기·끄기·카드 고치기 (028 SQL)
+      const matching = d.type === 'short' && d.matching ? cleanMatching(d.matching) : null
+      if (JSON.stringify(o.matching ?? null) !== JSON.stringify(matching)) {
+        const { error: e4 } = await supabase.from('questions').update({ matching }).eq('id', d.q.id)
+        if (e4) {
+          setSaving(false)
+          return setError(`${d.q.position}번: 선 잇기를 저장하지 못했어요. ${friendly(e4)}`)
+        }
+      }
       // 학생에게 보일 문제 글·그림 (019 SQL)
       if (o.prompt !== d.prompt || o.promptImage !== d.promptImage) {
         const { error: e2 } = await supabase.from('questions').update({ prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage }).eq('id', d.q.id)
@@ -187,7 +214,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
     onSaved(
       questions.map((q) => {
         const d = drafts.find((x) => x.q.id === q.id)!
-        return { ...q, multi_choice: d.type === 'short' ? d.multi : null, type: d.type, prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage, topic: d.topic.trim() || null, label: d.label.trim() || null, blanks: d.type === 'short' ? (d.multi ? null : parseBlanks(d.blanks)) : d.type === 'essay' ? null : q.blanks, has_hint: !!compactHints(d).hint, hint_count: [d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length, numeric_input: d.type === 'short' ? d.numeric && !d.multi : d.type === 'essay' ? false : q.numeric_input }
+        return { ...q, multi_choice: d.type === 'short' ? d.multi : null, matching: d.type === 'short' && d.matching ? cleanMatching(d.matching) : null, type: d.type, prompt_text: d.prompt.trim() || null, prompt_image: d.promptImage, topic: d.topic.trim() || null, label: d.label.trim() || null, blanks: d.type === 'short' ? (d.multi || d.matching ? null : parseBlanks(d.blanks)) : d.type === 'essay' ? null : q.blanks, has_hint: !!compactHints(d).hint, hint_count: [d.hint, d.hint2, d.hint3].filter((h) => h.trim()).length, numeric_input: d.type === 'short' ? d.numeric && !d.multi && !d.matching : d.type === 'essay' ? false : q.numeric_input }
       }),
     )
     setDone(`${changed.length}문제를 고쳤어요.${regraded ? ` 학생 답 ${regraded}개의 채점 결과가 바뀌었어요.` : ''}`)
@@ -231,6 +258,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
               const extras = [
                 (d.prompt.trim() || d.promptImage) && '문제 글',
                 d.type === 'short' && !!d.multi && '모두 고르기',
+                d.type === 'short' && !!d.matching && `선 잇기 ${matchingText(d.matching, d.acceptedText.split('\n')[0] ?? '')}`,
                 d.type === 'short' && !d.multi && d.blanks.trim() && `빈칸 ${d.blanks.trim()}`,
                 d.topic.trim() && `🏷 ${d.topic.trim()}`,
                 hintN > 0 && `💡 힌트 ${hintN}`,
@@ -272,10 +300,13 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
                   </div>
                 )}
 
-                {d.type === 'short' && (isOpen || !!d.multi) && (
+                {d.type === 'short' && !d.matching && (isOpen || !!d.multi) && (
                   <MultiPicker multi={d.multi} acceptedText={d.acceptedText} onChange={(patch) => update(d.q.id, patch)} />
                 )}
-                {d.type === 'short' && !d.multi && (
+                {d.type === 'short' && !d.multi && isOpen && (
+                  <MatchEditor matching={d.matching} acceptedText={d.acceptedText} blanks={d.blanks} canShuffle={!d.q.matching} onChange={(patch) => update(d.q.id, patch)} />
+                )}
+                {d.type === 'short' && !d.multi && !d.matching && (
                   <>
                     <label className={isOpen ? 'flex flex-col gap-1' : 'flex items-center gap-2'}>
                       <span className={`text-sm text-ink-soft ${isOpen ? '' : 'w-12 shrink-0'}`}>정답 {isOpen && '(여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)'}</span>
@@ -319,7 +350,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
                       type="button"
                       onClick={() =>
                         d.type === 'short'
-                          ? update(d.q.id, { type: 'essay', model_answer: d.model_answer || d.acceptedText.split('\n')[0]?.trim() || '' })
+                          ? update(d.q.id, { type: 'essay', model_answer: d.model_answer || (d.matching ? matchingText(d.matching, d.acceptedText.split('\n')[0] ?? '') : d.acceptedText.split('\n')[0]?.trim()) || '' })
                           : update(d.q.id, { type: 'short', acceptedText: d.acceptedText || (d.q.type === 'short' ? '' : d.model_answer.trim()) })
                       }
                       className="rounded-xl border border-line bg-white px-3 py-1.5 text-sm font-bold"

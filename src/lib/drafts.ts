@@ -1,5 +1,6 @@
 // 과제 만들기 화면의 "문제 칸" 하나. 사진·한 줄 입력·지난 과제·직접 만들기 모두 이 모양으로 목록에 들어가요.
 import type { ParsedQuestion } from './quickInput'
+import { cleanMatching, matchingProblem, matchingText, type Matching } from './matching'
 import { CIRCLED, blanksMismatch, blanksText, parseBlanks, type QType } from './types'
 
 export type DraftSource = 'manual' | 'text' | 'photo' | 'past'
@@ -24,6 +25,7 @@ export type Draft = {
   label: string // 학습지 번호 (예: "4-(1)"). 학생 화면·현황판에 같이 보여요
   blanks: string // 빈칸: "" = 답 칸 하나, "2" = 이름 없는 빈칸 2개(순서 상관없이), "(1) (2)" = 이름 있는 빈칸(순서대로)
   multi: number | null // 모두 고르기: 보기 개수(①~⑤면 5). 학생 화면에 번호 버튼을 여러 개 골라요 (023 SQL)
+  matching: Matching | null // 선 잇기: 왼쪽·오른쪽 카드. 정답 첫 줄이 이은 순서 (예: "21") (028 SQL)
   source: DraftSource // 어디서 왔는지 (목록에 작게 표시)
   checkNote: string | null // AI가 확인해 달라고 한 이유 (확인하면 null)
   open: boolean // 펼쳐서 고치는 중인지
@@ -56,6 +58,7 @@ export const newDraft = (type: QType = 'choice', source: DraftSource = 'manual')
   label: '',
   blanks: '',
   multi: null,
+  matching: null,
   source,
   checkNote: null,
   open: false,
@@ -77,6 +80,7 @@ export const draftFromParsed = (p: ParsedQuestion, source: DraftSource): Draft =
   label: p.label,
   blanks: p.blanks,
   multi: p.multi ?? null,
+  matching: p.matching ?? null,
   checkNote: p.checkNote,
 })
 
@@ -100,12 +104,13 @@ export const draftFromStored = (row: any, key: any): Draft => ({
   label: row.label ?? '',
   blanks: blanksText(row.blanks),
   multi: row.type === 'short' ? (row.multi_choice ?? null) : null,
+  matching: row.type === 'short' ? (row.matching ?? null) : null,
 })
 
 /** 아직 아무것도 안 적은 문제 칸인지 */
 export const isBlank = (d: Draft) =>
   !d.choice && !d.acceptedText.trim() && !d.model_answer.trim() && !d.rubric.trim() && !d.prompt.trim() && !d.promptImage &&
-  !d.explanation.trim() && !d.explanation_image && !d.hint.trim() && !d.hint2.trim() && !d.hint3.trim() && !d.topic.trim() && !d.label.trim() && !d.blanks.trim()
+  !d.explanation.trim() && !d.explanation_image && !d.hint.trim() && !d.hint2.trim() && !d.hint3.trim() && !d.topic.trim() && !d.label.trim() && !d.blanks.trim() && !d.matching
 
 export const acceptedList = (d: Draft) => d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)
 
@@ -129,6 +134,7 @@ export const isNumeric = (d: Draft) => d.numericOverride ?? autoNumeric(d)
 /** 꼭 채워야 하는 칸이 비었으면 그 이유 */
 export function missingOf(d: Draft): string | null {
   if (d.type === 'choice' && !d.choice) return '정답 번호를 골라 주세요'
+  if (d.type === 'short' && d.matching) return matchingProblem(cleanMatching(d.matching), acceptedList(d)[0] ?? '')
   if (d.type === 'short' && acceptedList(d).length === 0) return '정답을 적어 주세요'
   if (d.type === 'short' && d.multi && !acceptedList(d).every((a) => /^[1-9]+$/.test(a))) return '모두 고르기는 정답 번호를 눌러 골라 주세요'
   if (d.type === 'short' && !d.multi && d.blanks.trim()) {
@@ -144,6 +150,7 @@ export function missingOf(d: Draft): string | null {
 /** 접힌 한 줄에 보여 줄 정답 요약 */
 export function answerSummary(d: Draft): string {
   if (d.type === 'choice') return d.choice ? `정답 ${CIRCLED[d.choice - 1]}` : ''
+  if (d.type === 'short' && d.matching) return missingOf(d) ? '' : `[선 잇기] ${matchingText(cleanMatching(d.matching), acceptedList(d)[0] ?? '')}`
   if (d.type === 'short' && d.multi) return `[모두 고르기] ${acceptedList(d).map((a) => [...a].map((c) => CIRCLED[Number(c) - 1] ?? c).join('')).join(' 또는 ')}`
   if (d.type === 'short') {
     const b = parseBlanks(d.blanks)
@@ -166,7 +173,7 @@ export const toPayload = (d: Draft) => ({
   type: d.type,
   choice: d.type === 'choice' ? d.choice : null,
   accepted: d.type === 'short' ? withPlainNumbers(acceptedList(d)) : [],
-  numeric_input: d.type === 'short' && !d.multi ? isNumeric(d) : false,
+  numeric_input: d.type === 'short' && !d.multi && !d.matching ? isNumeric(d) : false,
   prompt: d.type === 'essay' ? d.prompt : null,
   model_answer: d.type === 'essay' ? d.model_answer : null,
   rubric: d.type === 'essay' ? d.rubric : null,
@@ -176,5 +183,5 @@ export const toPayload = (d: Draft) => ({
   ...compactHints(d),
   topic: d.topic,
   label: d.label,
-  blanks: d.type === 'short' && !d.multi ? parseBlanks(d.blanks) : null,
+  blanks: d.type === 'short' && !d.multi && !d.matching ? parseBlanks(d.blanks) : null,
 })

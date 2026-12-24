@@ -189,7 +189,7 @@ function ReviewRow({ r, teacher }: { r: RecordReview; teacher: boolean }) {
     : r.my_correct ? 'ok' : 'wrong'
   const m = MARK[mark]
   const label = sheetLabel(r)
-  const mine = r.my_kind == null ? '—' : essay && r.my_kind === 'photo' && !r.my_answer ? '📷 사진·손글씨로 냈어요' : answerText(r.type, r.my_answer, r.multi_choice)
+  const mine = r.my_kind == null ? '—' : essay && r.my_kind === 'photo' && !r.my_answer ? '📷 사진·손글씨로 냈어요' : answerText(r.type, r.my_answer, r.multi_choice, r.matching)
   return (
     <div className="rounded-xl bg-sky-light/60 p-3 flex flex-col gap-1.5 break-words">
       <div className="flex flex-wrap items-center gap-2">
@@ -201,7 +201,7 @@ function ReviewRow({ r, teacher }: { r: RecordReview; teacher: boolean }) {
       {r.prompt_text && <p className="whitespace-pre-wrap text-base text-ink-soft">{r.prompt_text}</p>}
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-base sm:text-lg">
         <span>{teacher ? '학생 답' : '내 답'}: <b className="whitespace-pre-wrap">{mine}</b></span>
-        <span>정답: <b className="text-accent whitespace-pre-wrap">{correctText(r.type, r as unknown as ReviewItem, r.multi_choice)}</b></span>
+        <span>정답: <b className="text-accent whitespace-pre-wrap">{correctText(r.type, r as unknown as ReviewItem, r.multi_choice, r.matching)}</b></span>
       </div>
       {r.explanation && <p className="whitespace-pre-wrap text-base sm:text-lg">💡 {r.explanation}</p>}
       {r.explanation_image && <img src={explanationImageUrl(r.explanation_image)} alt={`${r.position}번 해설 사진`} className="max-h-72 w-auto max-w-full rounded-xl bg-white" />}

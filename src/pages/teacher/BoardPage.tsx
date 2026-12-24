@@ -683,7 +683,7 @@ function GridCell({ q, cell, exam = false, showMarks = true, dense = false, onFi
     ? { onClick: onFix, role: 'button', tabIndex: 0, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') onFix!() }, title: cell.pending ? '눌러서 바로 채점하기' : '눌러서 확정 바꾸기' }
     : {}
   const fixCls = fixable ? ' cursor-pointer hover:brightness-95' : ''
-  const last = q.type !== 'essay' && cell.lastAnswer != null ? answerText(q.type, cell.lastAnswer, q.multi_choice) : ''
+  const last = q.type !== 'essay' && cell.lastAnswer != null ? answerText(q.type, cell.lastAnswer, q.multi_choice, q.matching) : ''
   // 촘촘히 보기는 칸에 기호만 있어서, 누르면 글자 설명과 학생이 쓴 답을 보여 줘요
   const peekProps = (full: string, answer: string) =>
     dense && !fixable && full && onPeek

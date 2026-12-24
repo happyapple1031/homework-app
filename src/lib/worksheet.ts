@@ -5,6 +5,7 @@ import { fnErrorText } from './fnError'
 import { supabase } from './supabase'
 import { downscale } from './image'
 import { CIRCLED } from './types'
+import { encodeLinks, matchingProblem, type Matching } from './matching'
 
 type AiQuestion = {
   no: number | null
@@ -26,6 +27,10 @@ type AiQuestion = {
   work?: string // AI가 답 쓰기 전에 쓴 풀이
   choices?: number[] // 모두 고르기의 정답 번호들
   blanks?: string[] // 빈칸 이름들 (이름 없는 칸은 ""). 2개 이상이면 학생 화면에 답 칸이 여러 개
+  // 선 잇기 카드 (12/24 함수를 다시 붙여 넣기 전에는 없어요): 위에서부터 인쇄된 차례
+  match_left?: string[]
+  match_right?: string[]
+  match_links?: number[] // 왼쪽 카드마다 이어지는 오른쪽 카드의 순서 (1부터)
   // 문제 위치 (12/8 함수를 다시 붙여 넣기 전에는 없어요): 몇 번째 파일(0부터)·몇 쪽(0부터)의 어느 네모인지
   file?: number | null
   page?: number | null
@@ -162,6 +167,17 @@ export function blanksOf(q: Pick<AiQuestion, 'type' | 'blanks'>, answers: string
   return ['', false]
 }
 
+/** AI가 읽은 잇기 문제 → 선 잇기 카드. 그림 카드거나 짝이 안 맞으면 null (예전처럼 답 칸으로) */
+export function matchingFromAi(q: Pick<AiQuestion, 'type' | 'format' | 'match_left' | 'match_right' | 'match_links'>): { matching: Matching; answer: string } | null {
+  if (q.type !== 'short' || q.format !== 'matching' || !q.match_left || !q.match_right || !q.match_links) return null
+  // 한 줄 입력에서 나누는 기호로 쓰는 글자는 빼요 (1,000과 1/2은 그대로)
+  const card = (s: string) => oneLine(s.replace(/,(?!\d{3}(?!\d))|→|↔|->|=>|\||또는|(?<!\d)\/|\/(?!\d)|#/g, ' ').replace(/([가-힣]\d?)\s*[:：]/g, '$1 ')).slice(0, 30)
+  const matching = { left: q.match_left.map(card), right: q.match_right.map(card) }
+  if ([...matching.left, ...matching.right].some((s) => /^\[?그림/.test(s))) return null
+  const answer = encodeLinks(q.match_links)
+  return matchingProblem(matching, answer) ? null : { matching, answer }
+}
+
 const FORMAT_NOTE: Record<string, string> = {
   multi_choice: '모두 고르기: 학생 화면에 번호 버튼을 여러 개 골라요',
   matching: '잇기: 이어지는 답을 위에서부터 차례로 썼어요',
@@ -208,10 +224,17 @@ export function toQuickInputText(r: WorksheetResult): string {
     }
     const at = `${n}번${label && label !== String(n) ? `(학습지 ${label})` : ''}`
     if (!r.has_answer_key && q.work?.trim()) lines.push(`# 💭 ${at} 풀이: ${oneLine(q.work)}`)
+    // 선 잇기: "874-541→333 / 593-242→351 잇기: 351 / 333" (잇기: 뒤는 학습지에 인쇄된 오른쪽 차례)
+    const match = r.split === 'number' ? matchingFromAi(q) : null
     const formatNote =
-      q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
+      match ? '' : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
       : q.format && q.format !== 'normal' ? FORMAT_NOTE[q.format] : ''
     const note = [oneLine(q.note), formatNote].filter(Boolean).join(' · ')
+    if (match) {
+      const { left, right } = match.matching
+      body = left.map((l, i) => `${l}→${right[q.match_links![i] - 1]}`).join(' / ')
+      blanksOff = false
+    }
     if (body && blanksOff) {
       lines.push(`# ⚠️ ${at} 확인: 빈칸 수와 정답 개수가 달라요. 학습지의 빈칸 수를 확인해 주세요`)
     } else if (!body) {
@@ -228,7 +251,7 @@ export function toQuickInputText(r: WorksheetResult): string {
     // 모두 고르기(①~⑤)는 학생 화면에 번호 버튼으로. 정답은 작은 번호부터 붙인 하나만 (예: 15)
     const isMulti = q.type === 'short' && q.format === 'multi_choice' && (q.choices?.length ?? 0) > 0
     if (isMulti) body = [...new Set(q.choices!)].filter((n) => n >= 1 && n <= 9).sort((a, b) => a - b).join('')
-    const blankPart = isMulti ? ' 고르기: 5' : blanks ? ` 칸: ${blanks}` : ''
+    const blankPart = match ? ` 잇기: ${match.matching.right.join(' / ')}` : isMulti ? ' 고르기: 5' : blanks ? ` 칸: ${blanks}` : ''
     // 문제 글: 학생 화면 답 칸 위에 보여요 (태블릿으로 풀 때). 이름표로 잘못 나뉘지 않게 ":"는 바꿔요
     const promptPart = body && q.prompt?.trim() ? ` 문제: ${oneLine(q.prompt).replace(/[:：]/g, ' ')}` : ''
     lines.push(`${n} ${body}${blankPart}${sheet}${topicPart}${promptPart}${exp}`.trimEnd())
