@@ -1,5 +1,6 @@
 // 과제 만들기 화면의 "문제 칸" 하나. 사진·한 줄 입력·지난 과제·직접 만들기 모두 이 모양으로 목록에 들어가요.
 import type { ParsedQuestion } from './quickInput'
+import { canAnyOrder, collapseOrders, expandOrders, looksAnyOrder } from './anyOrder'
 import { cleanMatching, matchingProblem, matchingText, type Matching } from './matching'
 import { CIRCLED, blanksMismatch, blanksText, parseBlanks, type QType } from './types'
 
@@ -11,6 +12,7 @@ export type Draft = {
   choice: number | null
   acceptedText: string // 줄마다 정답 하나
   numericOverride: boolean | null // null이면 자동
+  anyOrder: boolean | null // 기호 순서 상관없이 (나다 = 다나). null이면 자동: 문제 글에 "모두"가 있을 때
   prompt: string // 문제 글: 학생 화면 답 칸 위에 보여요(019). 서술형은 AI 채점에도 써요
   promptImage: string | null // 문제 그림 (문제지에서 잘라 넣기)
   autoImage?: string | null // AI 위치로 저절로 자른 그림이면 그 경로 (promptImage와 같을 때만 "🤖 확인해 주세요" 표시)
@@ -45,6 +47,7 @@ export const newDraft = (type: QType = 'choice', source: DraftSource = 'manual')
   choice: null,
   acceptedText: '',
   numericOverride: null,
+  anyOrder: null,
   prompt: '',
   promptImage: null,
   model_answer: '',
@@ -68,7 +71,8 @@ export const newDraft = (type: QType = 'choice', source: DraftSource = 'manual')
 export const draftFromParsed = (p: ParsedQuestion, source: DraftSource): Draft => ({
   ...newDraft(p.type, source),
   choice: p.choice,
-  acceptedText: p.accepted.join('\n'),
+  acceptedText: collapseOrders(p.accepted).answers.join('\n'),
+  anyOrder: collapseOrders(p.accepted).anyOrder || null,
   model_answer: p.model_answer,
   rubric: p.rubric,
   prompt: p.prompt,
@@ -89,7 +93,8 @@ export const draftFromParsed = (p: ParsedQuestion, source: DraftSource): Draft =
 export const draftFromStored = (row: any, key: any): Draft => ({
   ...newDraft(row.type as QType, 'past'),
   choice: key?.choice ?? null,
-  acceptedText: ((key?.accepted as string[] | undefined) ?? []).join('\n'),
+  acceptedText: collapseOrders((key?.accepted as string[] | undefined) ?? []).answers.join('\n'),
+  anyOrder: collapseOrders((key?.accepted as string[] | undefined) ?? []).anyOrder,
   numericOverride: row.type === 'short' ? !!row.numeric_input : null,
   prompt: row.prompt_text ?? key?.prompt ?? '',
   promptImage: row.prompt_image ?? null,
@@ -113,6 +118,10 @@ export const isBlank = (d: Draft) =>
   !d.explanation.trim() && !d.explanation_image && !d.hint.trim() && !d.hint2.trim() && !d.hint3.trim() && !d.topic.trim() && !d.label.trim() && !d.blanks.trim() && !d.matching
 
 export const acceptedList = (d: Draft) => d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)
+
+/** 기호 순서 상관없이를 켤 수 있는 문제인지 (빈칸·모두 고르기·선 잇기는 따로 채점해요) */
+export const orderable = (d: Draft) => d.type === 'short' && !d.multi && !d.matching && !d.blanks.trim() && canAnyOrder(acceptedList(d))
+export const isAnyOrder = (d: Draft) => orderable(d) && (d.anyOrder ?? looksAnyOrder(d.prompt))
 
 /** 숫자 키패드에는 쉼표가 없어서, "1,000"이 정답이면 "1000"도 정답으로 넣어요 */
 export const withPlainNumbers = (list: string[]) => {
@@ -155,7 +164,7 @@ export function answerSummary(d: Draft): string {
   if (d.type === 'short') {
     const b = parseBlanks(d.blanks)
     const head = b ? `[빈칸 ${b.length}${b.every((x) => !x) ? '' : `: ${b.join(' ')}`}] ` : ''
-    return head + acceptedList(d).join(' 또는 ')
+    return head + acceptedList(d).join(' 또는 ') + (isAnyOrder(d) ? ' (순서 상관없이)' : '')
   }
   return d.model_answer.trim()
 }
@@ -172,7 +181,7 @@ export const promptPatch = (d: Draft) => ({ prompt_text: d.prompt.trim() || null
 export const toPayload = (d: Draft) => ({
   type: d.type,
   choice: d.type === 'choice' ? d.choice : null,
-  accepted: d.type === 'short' ? withPlainNumbers(acceptedList(d)) : [],
+  accepted: d.type === 'short' ? withPlainNumbers(isAnyOrder(d) ? expandOrders(acceptedList(d)) : acceptedList(d)) : [],
   numeric_input: d.type === 'short' && !d.multi && !d.matching ? isNumeric(d) : false,
   prompt: d.type === 'essay' ? d.prompt : null,
   model_answer: d.type === 'essay' ? d.model_answer : null,

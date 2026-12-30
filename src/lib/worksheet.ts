@@ -5,6 +5,7 @@ import { fnErrorText } from './fnError'
 import { supabase } from './supabase'
 import { downscale } from './image'
 import { CIRCLED } from './types'
+import { canAnyOrder } from './anyOrder'
 import { CARD_IMAGE_NOTE, encodeLinks, matchingProblem, type Matching } from './matching'
 
 type AiQuestion = {
@@ -187,6 +188,9 @@ const FORMAT_NOTE: Record<string, string> = {
   show_work: '풀이 과정 쓰기: 서술형으로 풀이와 답을 함께 내요',
 }
 
+/** 모두 찾아 기호 쓰기(ㄱㄷ, 나다): 순서가 달라도 맞게. 순서 쓰기(ordering)는 순서가 중요해서 그대로 */
+const anyOrderFromAi = (q: AiQuestion) => q.type === 'short' && q.format === 'multi_choice' && !q.choices?.length && (q.blanks ?? []).length < 2 && canAnyOrder(shortAnswers(q))
+
 /** 분석 결과 → 빠른 입력 글 (확인이 필요한 문제는 "# ⚠️" 메모를 위에 붙여요) */
 export function toQuickInputText(r: WorksheetResult): string {
   const lines: string[] = []
@@ -230,6 +234,7 @@ export function toQuickInputText(r: WorksheetResult): string {
     const match = r.split === 'number' ? matchingFromAi(q) : null
     const formatNote =
       match ? (match.matching.left.some((s) => /^그림/.test(s)) ? CARD_IMAGE_NOTE : '') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
+      : anyOrderFromAi(q) ? '기호 순서가 달라도 맞게 해 뒀어요'
       : q.format && q.format !== 'normal' ? FORMAT_NOTE[q.format] : ''
     const note = [oneLine(q.note), formatNote].filter(Boolean).join(' · ')
     if (match) {
@@ -253,7 +258,7 @@ export function toQuickInputText(r: WorksheetResult): string {
     // 모두 고르기(①~⑤)는 학생 화면에 번호 버튼으로. 정답은 작은 번호부터 붙인 하나만 (예: 15)
     const isMulti = q.type === 'short' && q.format === 'multi_choice' && (q.choices?.length ?? 0) > 0
     if (isMulti) body = [...new Set(q.choices!)].filter((n) => n >= 1 && n <= 9).sort((a, b) => a - b).join('')
-    const blankPart = match ? ` 잇기: ${match.matching.right.join(' / ')}` : isMulti ? ' 고르기: 5' : blanks ? ` 칸: ${blanks}` : ''
+    const blankPart = match ? ` 잇기: ${match.matching.right.join(' / ')}` : isMulti ? ' 고르기: 5' : blanks ? ` 칸: ${blanks}` : body && anyOrderFromAi(q) ? ' 순서: 상관없이' : ''
     // 문제 글: 학생 화면 답 칸 위에 보여요 (태블릿으로 풀 때). 이름표로 잘못 나뉘지 않게 ":"는 바꿔요
     const promptPart = body && q.prompt?.trim() ? ` 문제: ${oneLine(q.prompt).replace(/[:：]/g, ' ')}` : ''
     lines.push(`${n} ${body}${blankPart}${sheet}${topicPart}${promptPart}${exp}`.trimEnd())

@@ -14,6 +14,7 @@
 //  11 546 728 칸: 2          → "칸:" 빈칸 2개 (학생 화면에 답 칸 2개, 순서 상관없이 채점). 정답은 빈칸 수만큼 띄어 써요
 //  12 3 5 칸: (1) (2)        → 이름 있는 빈칸 (학습지에 (1)(2)·㉠㉡이 있을 때). 순서까지 맞아야 정답
 //  13 15 고르기: 5          → 모두 고르기 (학생 화면에 ①~⑤ 버튼, 여러 개 골라요). 정답은 번호를 붙여서(①⑤ → 15)
+//  15 나다 순서: 상관없이    → 기호 순서가 달라도 정답 (나다, 다나 모두). "모두 찾아 기호를 쓰세요" 같은 문제에
 //  14 874-541→333 / 593-242→351 잇기: → 선 잇기 (맞는 짝끼리 → 또는 ->). "잇기:" 뒤에 오른쪽 카드 차례를 적으면(351 / 333)
 //                              그 차례대로, 비워 두면 섞어서 학생 화면에 보여요. 짝이 없는 남는 카드는 왼쪽을 비워요(→999)
 //   7 1/2                   → 분수 속 /는 나누지 않아요 (정답을 나눌 땐 " / "처럼 띄어 쓰거나 쉼표)
@@ -22,6 +23,7 @@
 // 줄 앞 번호(1, 1., 1), 1번)는 있어도 없어도 돼요. 문제 순서는 줄 순서예요.
 
 import type { QType } from './types'
+import { canAnyOrder, expandOrders } from './anyOrder'
 import { encodeLinks, matchingProblem, shufflePairs, type Matching } from './matching'
 
 export type ParsedQuestion = {
@@ -159,7 +161,8 @@ export function parseQuickInput(text: string): ParseResult {
     }
 
     // "해설:", "기준:", "문제:" 이름표 나누기
-    const labels = splitLabels(rest)
+    const ANY = /\s*(?<![가-힣])순서\s*[:：]\s*상관\s*없(?:이|음)/
+    const labels = splitLabels(rest.replace(ANY, ''))
     const body = labels.head
     const explanation = labels.해설
 
@@ -220,7 +223,9 @@ export function parseQuickInput(text: string): ParseResult {
       errors.push({ line: lineNo, text: line, message: '정답을 알아보지 못했어요.' })
       return
     }
-    questions.push({ ...base, type: 'short', accepted })
+    const any = ANY.test(rest) && !labels.칸
+    if (any && !canAnyOrder(accepted)) warnings.push(`${lineNo}번째 줄: "순서: 상관없이"는 나다·ㄱㄷ처럼 기호 2~5개인 정답에만 쓸 수 있어요.`)
+    questions.push({ ...base, type: 'short', accepted: any ? expandOrders(accepted) : accepted })
   })
 
   // 줄 앞 번호가 건너뛰거나 겹치면 알려 줘요 (그래도 순서는 줄 순서대로)

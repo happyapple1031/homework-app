@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { friendly } from '../lib/errors'
 import { ask } from '../lib/dialog'
+import { canAnyOrder, collapseOrders, expandOrders } from '../lib/anyOrder'
 import { compactHints } from '../lib/drafts'
 import HintFields from './HintFields'
 import PromptFields from './PromptFields'
@@ -27,6 +28,7 @@ type Draft = {
   type: Question['type'] // 단답형 ↔ 서술형으로 바꿀 수 있어요 (022 SQL)
   choice: number | null
   acceptedText: string
+  anyOrder: boolean // 기호 순서 상관없이 (나다 = 다나)
   numeric: boolean
   model_answer: string
   rubric: string
@@ -44,6 +46,8 @@ type Draft = {
   original: string // 바뀌었는지 비교용
 }
 
+const linesOf = (d: Pick<Draft, 'acceptedText'>) => d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)
+const orderable = (d: Draft) => d.type === 'short' && !d.multi && !d.matching && !d.blanks.trim() && canAnyOrder(linesOf(d))
 const snapshot = (d: Omit<Draft, 'original' | 'q'>) => JSON.stringify(d)
 
 // 저장한 과제의 정답·힌트·해설·유형 고치기. 객관식·단답형은 이미 낸 답을 다시 채점해요.
@@ -81,7 +85,8 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
             const base = {
               type: q.type,
               choice: k?.choice ?? null,
-              acceptedText: (k?.accepted ?? []).join('\n'),
+              acceptedText: collapseOrders(k?.accepted ?? []).answers.join('\n'),
+              anyOrder: collapseOrders(k?.accepted ?? []).anyOrder,
               numeric: q.numeric_input,
               model_answer: k?.model_answer ?? '',
               rubric: k?.rubric ?? '',
@@ -149,14 +154,14 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
     const keyChanged = changed.some((d) => {
       const o = JSON.parse(d.original)
       if (d.type !== d.q.type) return false // 형식을 바꾸는 문제는 낸 답이 없어서 다시 채점할 것도 없어요
-      return (d.q.type === 'choice' && o.choice !== d.choice) || (d.q.type === 'short' && (o.acceptedText !== d.acceptedText || o.blanks !== d.blanks))
+      return (d.q.type === 'choice' && o.choice !== d.choice) || (d.q.type === 'short' && (o.acceptedText !== d.acceptedText || o.anyOrder !== d.anyOrder || o.blanks !== d.blanks))
     })
     if (keyChanged && !(await ask('정답을 바꾸면 학생들이 이미 낸 답을 새 정답으로 다시 채점해요.\n맞았던 답이 틀린 답이 될 수도 있어요. 고칠까요?', { ok: '고치기' }))) {
       setSaving(false)
       return
     }
     for (const d of changed) {
-      const lines = d.acceptedText.split('\n').map((s) => s.trim()).filter(Boolean)
+      const lines = d.anyOrder && orderable(d) ? expandOrders(linesOf(d)) : linesOf(d)
       // 숫자 키패드에는 쉼표가 없어서, "1,000"이면 "1000"도 정답으로 (과제 만들기와 같은 규칙)
       const accepted = [...new Set([...lines, ...lines.filter((a) => /^-?\d{1,3}(,\d{3})+$/.test(a)).map((a) => a.replace(/,/g, ''))])]
       const typeChanged = d.type !== d.q.type
@@ -312,6 +317,12 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
                       <span className={`text-sm text-ink-soft ${isOpen ? '' : 'w-12 shrink-0'}`}>정답 {isOpen && '(여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)'}</span>
                       <textarea value={d.acceptedText} onChange={(e) => update(d.q.id, { acceptedText: e.target.value })} rows={Math.max(1, Math.min(4, d.acceptedText.split('\n').length))} className="min-w-0 flex-1 rounded-xl border border-line px-3 py-2" />
                     </label>
+                    {orderable(d) && (
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input type="checkbox" className="h-5 w-5" checked={d.anyOrder} onChange={(e) => update(d.q.id, { anyOrder: e.target.checked })} />
+                  <span><b>기호 순서 상관없이</b> 맞게 해요 <span className="text-ink-soft">(나다 = 다나. "차례대로 쓰기"면 꺼 두세요)</span></span>
+                </label>
+                    )}
                     {isOpen && (
                       <>
                         <label className="flex flex-col gap-1">

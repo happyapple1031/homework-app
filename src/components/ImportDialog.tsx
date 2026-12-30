@@ -7,6 +7,7 @@ import { CIRCLED, TYPE_LABEL } from '../lib/types'
 import { matchingText } from '../lib/matching'
 import { answerSummary, draftFromParsed, draftFromStored, type Draft } from '../lib/drafts'
 import { sheetUrl, uploadSheetFilesByFile } from '../lib/sheet'
+import { answersText } from '../lib/anyOrder'
 import { autoCropDrafts, placementsFor } from '../lib/autoCrop'
 
 export type ImportMode = 'photo' | 'text' | 'past'
@@ -31,6 +32,7 @@ const EXAMPLES: [string, string][] = [
   ['9 92 힌트: … 힌트2: … 힌트3: …', '단계별 힌트 (1 생각하는 방법 → 2 첫 단계 → 3 비슷한 쉬운 문제)'],
   ['5 36 학습지: 4-(1)', '학습지 번호 (학생 화면·현황판에 같이 보여요)'],
   ['6 15', '모두 고르기(①⑤)는 번호를 붙여 써요. 쉼표는 정답을 나눠요'],
+  ['5 나다 순서: 상관없이', '기호 순서가 달라도 정답: 나다, 다나 모두 맞아요'],
   ['7 546 728 칸: 2', '빈칸 2개: 학생 화면에 답 칸 2개, 순서 상관없이 맞아요'],
   ['8 3 5 칸: (1) (2)', '학습지 빈칸에 (1)(2)·㉠㉡이 있으면 이름을 붙여요 (순서대로 채점)'],
   ['10 5+2→7 / 9-1→8 잇기:', '선 잇기: 맞는 짝을 →나 ->로 적어요. 학생 화면에는 오른쪽이 섞여요. 짝이 없는 남는 카드는 →9처럼 왼쪽을 비워요'],
@@ -282,7 +284,7 @@ function TextImport({ fromPhoto, onInsert, onTitle, onSheetPages }: {
                   <b className="w-9">{i + 1}번</b>
                   <span className="w-12 text-ink-soft">{TYPE_LABEL[q.type]}</span>
                   <span className="flex-1 min-w-0 break-words">
-                    {q.type === 'choice' ? (q.choice ? CIRCLED[q.choice - 1] : '?') : q.type === 'short' ? (q.matching ? `[선 잇기] ${matchingText(q.matching, q.accepted[0])}` : q.accepted.join(' 또는 ')) : q.model_answer}
+                    {q.type === 'choice' ? (q.choice ? CIRCLED[q.choice - 1] : '?') : q.type === 'short' ? (q.matching ? `[선 잇기] ${matchingText(q.matching, q.accepted[0])}` : answersText(q.accepted, ' 또는 ')) : q.model_answer}
                     {q.label && <span className="ml-1.5 rounded-full bg-white px-2 text-sm">📄 학습지 {q.label}</span>}
                     {q.type === 'short' && q.blanks && <span className="ml-1.5 rounded-full bg-white px-2 text-sm">▭ 빈칸 {q.blanks}</span>}
                     {q.topic && <span className="ml-1.5 rounded-full bg-white px-2 text-sm">🏷 {q.topic}</span>}

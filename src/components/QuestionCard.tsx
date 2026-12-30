@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { friendly } from '../lib/errors'
 import { downscale } from '../lib/image'
 import { CIRCLED, TYPE_LABEL, explanationImageUrl, type QType } from '../lib/types'
-import { SOURCE_LABEL, answerSummary, isNumeric, missingOf, type Draft } from '../lib/drafts'
+import { SOURCE_LABEL, answerSummary, isAnyOrder, isNumeric, missingOf, orderable, type Draft } from '../lib/drafts'
 import HintFields from './HintFields'
 import PromptFields from './PromptFields'
 import MultiPicker from './MultiPicker'
@@ -129,6 +129,12 @@ export default function QuestionCard(props: {
                 <span className="text-sm text-ink-soft">정답<Req /> (여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)</span>
                 <textarea value={d.acceptedText} onChange={(e) => changeAnswer({ acceptedText: e.target.value })} rows={2} placeholder={'92\n92개'} className="rounded-xl border border-line px-3 py-2" />
               </label>
+              {orderable(d) && (
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input type="checkbox" className="h-5 w-5" checked={isAnyOrder(d)} onChange={(e) => changeAnswer({ anyOrder: e.target.checked })} />
+                  <span><b>기호 순서 상관없이</b> 맞게 해요 <span className="text-ink-soft">(나다 = 다나. "차례대로 쓰기"면 꺼 두세요)</span></span>
+                </label>
+              )}
               <label className="flex flex-col gap-1">
                 <span className="text-sm text-ink-soft">빈칸이 여러 개면 (선택) · 개수만 적으면 순서 상관없이, 학습지에 (1)(2)·㉠㉡이 있으면 그 이름을 띄어 적어요</span>
                 <input value={d.blanks} onChange={(e) => changeAnswer({ blanks: e.target.value })} placeholder="예: 2  또는  (1) (2)" className="rounded-xl border border-line px-3 py-2 sm:w-64" />

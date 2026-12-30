@@ -1,3 +1,4 @@
+import { answersText } from './anyOrder'
 import { supabase } from './supabase'
 import { matchingText, type Matching } from './matching'
 
@@ -129,7 +130,7 @@ export function correctText(type: QType, r: ReviewItem, multi?: number | null, m
   if (type === 'choice') return r.choice ? CIRCLED[r.choice - 1] : '—'
   if (type === 'short' && matching) return matchingText(matching, r.accepted[0] ?? '—')
   if (type === 'short' && multi) return multiText(r.accepted[0] ?? '—')
-  if (type === 'short') return r.accepted.join('  또는  ')
+  if (type === 'short') return answersText(r.accepted)
   return r.model_answer ?? '—'
 }
 
