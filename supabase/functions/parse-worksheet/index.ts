@@ -168,7 +168,9 @@ const MATCHING_NUMBER = `   - "matching" (선으로 잇기): 나누지 말고 �
      match_left: 왼쪽(위쪽) 카드에 적힌 글자를 인쇄된 차례대로. match_right: 오른쪽(아래쪽) 카드에 적힌 글자를 인쇄된 차례대로 (정답 차례로 바꾸지 마세요).
      match_links: 왼쪽 카드마다 이어지는 오른쪽 카드가 몇 번째인지(첫 번째가 1).
      예: 왼쪽이 위부터 874-541, 593-242이고 오른쪽이 위부터 351, 333이면 match_left ["874-541", "593-242"], match_right ["351", "333"], match_links [2, 1].
-     카드가 그림이거나, 왼쪽과 오른쪽 개수가 다르거나, 한 카드에 선이 여러 개 이어지면 match_left·match_right·match_links를 모두 비우세요.`
+     한쪽만 그림(도형·그래프 등)이면 그림 쪽을 match_left로 하고 "그림 1", "그림 2"처럼 위에서부터 이름을 붙이세요.
+     오른쪽에 짝이 없는 카드가 더 있어도 match_right에 모두 쓰세요. 왼쪽 카드는 모두 짝이 있어야 하니, 글자끼리인데 왼쪽이 더 많으면 양쪽을 바꿔 쓰세요.
+     양쪽이 모두 그림이거나, 한 카드에 선이 여러 개 이어지면 match_left·match_right·match_links를 모두 비우세요.`
 const MATCHING_BLANK = `   - "matching" (선으로 잇기): 왼쪽(위쪽) 항목마다 문제 하나로 나누세요. label은 "9-(1)"처럼, answers에는 그 항목과 이어지는 쪽에 적힌 수·낱말·기호를 쓰세요.`
 
 function buildPrompt(split: 'number' | 'blank', hint: string, topics: string[] = []) {

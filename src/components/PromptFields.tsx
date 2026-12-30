@@ -112,7 +112,7 @@ export default function PromptFields({ text, image, sheetPages, onChange, auto =
 type Rect = { x: number; y: number; w: number; h: number }
 
 // 문제지 사진 위에 손가락·마우스로 네모를 그려서 그 부분만 잘라요
-function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () => void; onDone: (path: string) => void }) {
+export function CropDialog({ pages, names, title = '✂️ 이 문제 부분을 네모로 그려요', onClose, onDone }: { pages: string[]; names?: string[]; title?: string; onClose: () => void; onDone: (path: string) => void }) {
   const [page, setPage] = useState(0)
   const [rect, setRect] = useState<Rect | null>(null) // 화면 위 비율(0~1)
   const [busy, setBusy] = useState(false)
@@ -172,7 +172,7 @@ function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () =
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-ink/90" role="dialog" aria-modal="true" aria-label="문제지에서 잘라 넣기">
       <div className="flex flex-wrap items-center gap-2 p-3 text-white">
-        <b className="mr-auto text-lg">✂️ 이 문제 부분을 네모로 그려요</b>
+        <b className="mr-auto text-lg">{title}</b>
         {pages.length > 1 &&
           pages.map((_, i) => (
             <button
@@ -184,7 +184,7 @@ function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () =
               }}
               className={`rounded-xl px-3 py-1.5 font-bold ${page === i ? 'bg-white text-ink' : 'bg-white/15'}`}
             >
-              {i + 1}쪽
+              {names?.[i] ?? `${i + 1}쪽`}
             </button>
           ))}
         <button type="button" onClick={() => setBig(!big)} aria-pressed={big} className="rounded-xl bg-white/15 px-3 py-1.5">
@@ -201,7 +201,7 @@ function CropDialog({ pages, onClose, onDone }: { pages: string[]; onClose: () =
         {/* 폭 제한은 감싸는 상자에 둬요. 그림에 두면 넓은 화면에서 상자만 넓어져 네모가 실제 자르는 곳보다 크게 그려졌어요 (12/8) */}
         {/* 크게 볼 때는 양옆에 손가락으로 끌어 내릴 빈 곳(48px씩)을 남겨요 */}
         <div className="relative mx-auto w-fit select-none touch-none" style={{ maxWidth: big ? 'min(calc(100% - 96px), 1100px)' : 'min(100%, 1100px)' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-          <img ref={imgRef} crossOrigin="anonymous" src={sheetUrl(pages[page])} alt={`문제지 ${page + 1}쪽`} draggable={false} className="block h-auto w-auto max-w-full bg-white" style={!big && areaH > 100 ? { maxHeight: areaH } : undefined} />
+          <img ref={imgRef} crossOrigin="anonymous" src={sheetUrl(pages[page])} alt={names?.[page] ?? `문제지 ${page + 1}쪽`} draggable={false} className="block h-auto w-auto max-w-full bg-white" style={!big && areaH > 100 ? { maxHeight: areaH } : undefined} />
           {rect && (
             <div
               className="pointer-events-none absolute border-4 border-help bg-help/15"

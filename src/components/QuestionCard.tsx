@@ -123,7 +123,7 @@ export default function QuestionCard(props: {
           {d.type === 'short' && (
             <div className="flex flex-col gap-2">
               {!d.matching && <MultiPicker multi={d.multi} acceptedText={d.acceptedText} onChange={(patch) => changeAnswer(patch)} />}
-              {!d.multi && <MatchEditor matching={d.matching} acceptedText={d.acceptedText} blanks={d.blanks} onChange={(patch) => changeAnswer(patch)} />}
+              {!d.multi && <MatchEditor matching={d.matching} acceptedText={d.acceptedText} blanks={d.blanks} promptImage={d.promptImage} sheetPages={sheetPages} onChange={(patch) => changeAnswer(patch)} />}
               {!d.multi && !d.matching && (<>
               <label className="flex flex-col gap-1">
                 <span className="text-sm text-ink-soft">정답<Req /> (여러 개면 줄을 바꿔요. 빈칸이 여러 개면 한 줄에 띄어 써요: 546 728)</span>

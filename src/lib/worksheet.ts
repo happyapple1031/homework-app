@@ -167,13 +167,14 @@ export function blanksOf(q: Pick<AiQuestion, 'type' | 'blanks'>, answers: string
   return ['', false]
 }
 
-/** AI가 읽은 잇기 문제 → 선 잇기 카드. 그림 카드거나 짝이 안 맞으면 null (예전처럼 답 칸으로) */
+/** AI가 읽은 잇기 문제 → 선 잇기 카드. 왼쪽 그림 카드는 "그림 1"로 (그림은 선생님이 ✂️로 넣어요).
+ *  오른쪽이 그림이거나 짝이 안 맞으면 null (예전처럼 답 칸으로) */
 export function matchingFromAi(q: Pick<AiQuestion, 'type' | 'format' | 'match_left' | 'match_right' | 'match_links'>): { matching: Matching; answer: string } | null {
   if (q.type !== 'short' || q.format !== 'matching' || !q.match_left || !q.match_right || !q.match_links) return null
   // 한 줄 입력에서 나누는 기호로 쓰는 글자는 빼요 (1,000과 1/2은 그대로)
   const card = (s: string) => oneLine(s.replace(/,(?!\d{3}(?!\d))|→|↔|->|=>|\||또는|(?<!\d)\/|\/(?!\d)|#/g, ' ').replace(/([가-힣]\d?)\s*[:：]/g, '$1 ')).slice(0, 30)
   const matching = { left: q.match_left.map(card), right: q.match_right.map(card) }
-  if ([...matching.left, ...matching.right].some((s) => /^\[?그림/.test(s))) return null
+  if (matching.right.some((s) => /^\[?그림/.test(s))) return null
   const answer = encodeLinks(q.match_links)
   return matchingProblem(matching, answer) ? null : { matching, answer }
 }
@@ -227,7 +228,7 @@ export function toQuickInputText(r: WorksheetResult): string {
     // 선 잇기: "874-541→333 / 593-242→351 잇기: 351 / 333" (잇기: 뒤는 학습지에 인쇄된 오른쪽 차례)
     const match = r.split === 'number' ? matchingFromAi(q) : null
     const formatNote =
-      match ? '' : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
+      match ? (match.matching.left.some((s) => /^그림/.test(s)) ? '왼쪽 그림 카드에 ✂️로 그림을 넣어 주세요' : '') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
       : q.format && q.format !== 'normal' ? FORMAT_NOTE[q.format] : ''
     const note = [oneLine(q.note), formatNote].filter(Boolean).join(' · ')
     if (match) {

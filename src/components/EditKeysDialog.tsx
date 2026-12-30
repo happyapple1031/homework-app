@@ -304,7 +304,7 @@ export default function EditKeysDialog({ questions, sheetPages = [], startOpen =
                   <MultiPicker multi={d.multi} acceptedText={d.acceptedText} onChange={(patch) => update(d.q.id, patch)} />
                 )}
                 {d.type === 'short' && !d.multi && isOpen && (
-                  <MatchEditor matching={d.matching} acceptedText={d.acceptedText} blanks={d.blanks} canShuffle={!d.q.matching} onChange={(patch) => update(d.q.id, patch)} />
+                  <MatchEditor matching={d.matching} acceptedText={d.acceptedText} blanks={d.blanks} canShuffle={!d.q.matching} promptImage={d.promptImage} sheetPages={sheetPages} onChange={(patch) => update(d.q.id, patch)} />
                 )}
                 {d.type === 'short' && !d.multi && !d.matching && (
                   <>

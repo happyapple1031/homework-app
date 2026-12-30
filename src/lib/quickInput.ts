@@ -15,7 +15,7 @@
 //  12 3 5 칸: (1) (2)        → 이름 있는 빈칸 (학습지에 (1)(2)·㉠㉡이 있을 때). 순서까지 맞아야 정답
 //  13 15 고르기: 5          → 모두 고르기 (학생 화면에 ①~⑤ 버튼, 여러 개 골라요). 정답은 번호를 붙여서(①⑤ → 15)
 //  14 874-541→333 / 593-242→351 잇기: → 선 잇기 (맞는 짝끼리 → 또는 ->). "잇기:" 뒤에 오른쪽 카드 차례를 적으면(351 / 333)
-//                              그 차례대로, 비워 두면 섞어서 학생 화면에 보여요
+//                              그 차례대로, 비워 두면 섞어서 학생 화면에 보여요. 짝이 없는 남는 카드는 왼쪽을 비워요(→999)
 //   7 1/2                   → 분수 속 /는 나누지 않아요 (정답을 나눌 땐 " / "처럼 띄어 쓰거나 쉼표)
 //   # 로 시작하는 줄은 메모 (무시)
 //
@@ -97,14 +97,17 @@ function splitLabels(s: string): { head: string; 기준: string; 문제: string;
 /** "874-541→333 / 593-242→351" + 오른쪽 카드 차례 → 선 잇기. 문제가 있으면 이유 */
 function matchingOf(body: string, order: string): { matching: Matching; answer: string } | string {
   const pairs = splitAnswers(body).map((p) => p.split(/\s*(?:→|->|=>|↔)\s*/).map((s) => s.trim()))
-  if (pairs.length < 2 || pairs.some((p) => p.length !== 2 || !p[0] || !p[1])) return '선 잇기는 맞는 짝을 →로 이어 적어 주세요 (예: 874-541→333 / 593-242→351 잇기:).'
-  const shuffled = shufflePairs(pairs as [string, string][])
+  // 왼쪽을 비우면(→반직선 ㄱㄴ) 짝이 없는 남는 카드
+  const extras = pairs.filter((p) => p.length === 2 && !p[0] && p[1]).map((p) => p[1])
+  const real = pairs.filter((p) => !(p.length === 2 && !p[0] && p[1]))
+  if (real.length < 2 || real.some((p) => p.length !== 2 || !p[0] || !p[1])) return '선 잇기는 맞는 짝을 →로 이어 적어 주세요 (예: 874-541→333 / 593-242→351 잇기:).'
+  const shuffled = shufflePairs(real as [string, string][], extras)
   const right = order === SHUFFLE ? null : splitAnswers(order)
   if (right) {
-    // 적어 준 오른쪽 차례가 짝과 다르면 어느 카드인지 몰라서 알려 줘요
-    if (right.length !== pairs.length || pairs.some((p) => !right.includes(p[1]))) return '"잇기:" 뒤의 카드가 짝의 오른쪽과 달라요. 비워 두면 알아서 섞어요.'
+    // 짝에 없는 카드가 더 있으면 남는 카드예요. 적어 준 오른쪽 차례가 짝과 다르면 어느 카드인지 몰라서 알려 줘요
+    if ([...real.map((p) => p[1]), ...extras].some((c) => !right.includes(c))) return '"잇기:" 뒤의 카드가 짝의 오른쪽과 달라요. 비워 두면 알아서 섞어요.'
     shuffled.matching.right = right
-    shuffled.answer = encodeLinks(pairs.map((p) => right.indexOf(p[1]) + 1))
+    shuffled.answer = encodeLinks(real.map((p) => right.indexOf(p[1]) + 1))
   }
   return matchingProblem(shuffled.matching, shuffled.answer) ?? shuffled
 }
