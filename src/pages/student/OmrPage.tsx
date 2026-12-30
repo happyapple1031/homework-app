@@ -29,6 +29,8 @@ export default function OmrPage() {
   const [events, setEvents] = useState<EventRow[]>([])
   const [finished, setFinished] = useState(false)
   const [review, setReview] = useState<Record<string, ReviewItem> | null>(null)
+  const [reviewFailed, setReviewFailed] = useState(false) // 정답·해설을 못 불러옴 (인터넷)
+  const reviewSeq = useRef(0)
   const [fatal, setFatal] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, boolean>>({})
@@ -50,9 +52,29 @@ export default function OmrPage() {
     if (data) setEvents(data as EventRow[])
   }, [])
 
+  // 선생님이 문제를 고쳤을 수 있어서 문제도 새로 불러와요 (12/30)
+  const loadQuestions = useCallback(async (aid: string) => {
+    const { data } = await supabase.from('questions').select('*').eq('assignment_id', aid).order('position')
+    if (data?.length) setQuestions(data as Question[])
+  }, [])
+
+  // 정답·해설 불러오기. 인터넷이 잠깐 끊긴 것이면 두 번 더 해 보고, 그래도 안 되면 [다시 불러오기] 버튼을 보여 줘요 (12/30)
   const loadReview = useCallback(async (sid: string) => {
-    const { data, error } = await supabase.rpc('get_review', { p_seat: sid })
-    if (error) return setReview(null)
+    const seq = ++reviewSeq.current
+    setReviewFailed(false)
+    let { data, error } = await supabase.rpc('get_review', { p_seat: sid })
+    for (const wait of [1000, 3000]) {
+      if (!error || /NOT_FINISHED|NOT_CLOSED/.test(error.message)) break
+      await new Promise((ok) => setTimeout(ok, wait))
+      if (seq !== reviewSeq.current) return // 그사이 새로 부른 것이 있으면 그쪽에 맡겨요
+      ;({ data, error } = await supabase.rpc('get_review', { p_seat: sid }))
+    }
+    if (seq !== reviewSeq.current) return
+    if (error) {
+      if (/NOT_FINISHED|NOT_CLOSED/.test(error.message)) setReview(null) // 아직 볼 때가 아니에요
+      else setReviewFailed(true) // 이미 보이던 정답은 그대로 둬요
+      return
+    }
     const map: Record<string, ReviewItem> = {}
     for (const r of data as ReviewItem[]) map[r.question_id] = r
     setReview(map)
@@ -96,7 +118,7 @@ export default function OmrPage() {
           if (cancelled) return
           if (a2.data) setAssignment(a2.data as Assignment)
           if (s2.data) setFinished(!!s2.data.finished_at)
-          await loadEvents(seat_id)
+          await Promise.all([loadEvents(seat_id), loadQuestions(assignment_id)])
           if (s2.data?.finished_at || a2.data?.is_open === false) loadReview(seat_id)
           else setReview(null)
         }
@@ -131,7 +153,7 @@ export default function OmrPage() {
       cancelled = true
       if (channel) supabase.removeChannel(channel)
     }
-  }, [code, studentNo, loadEvents, loadReview])
+  }, [code, studentNo, loadEvents, loadReview, loadQuestions])
 
   // 화면이 다시 보이면 새로 불러오기
   const refreshRef = useRef<(() => Promise<void>) | null>(null)
@@ -226,14 +248,29 @@ export default function OmrPage() {
   async function run(qid: string, fn: () => PromiseLike<{ error: { message: string } | null }>) {
     if (!seatId) return
     setBusy((b) => ({ ...b, [qid]: true }))
-    const { error } = await fn()
+    // 인터넷이 멈춰도 버튼이 ⏳에 갇히지 않게 20초까지만 기다려요 (답이 들어갔으면 아래 loadEvents에서 보여요)
+    const { error } = await Promise.race([
+      Promise.resolve(fn()),
+      new Promise<{ error: { message: string } }>((ok) => setTimeout(() => ok({ error: { message: 'Failed to fetch' } }), 20_000)),
+    ])
     setBusy((b) => ({ ...b, [qid]: false }))
     if (error) showToast(friendly(error))
     await loadEvents(seatId)
   }
 
   const submit = (q: Question, answer: string) =>
-    run(q.id, () => supabase.rpc('submit_answer', { p_seat: seatId, p_question: q.id, p_answer: answer }))
+    run(q.id, async () => {
+      // 선 잇기 답은 "몇 번째 카드"라서, 선생님이 카드를 고친 뒤 예전 화면으로 내면 맞게 이어도 틀림이 돼요 → 내기 전에 확인
+      if (q.matching) {
+        const { data } = await supabase.from('questions').select('matching').eq('id', q.id).maybeSingle()
+        const now = data?.matching as Question['matching']
+        if (now && JSON.stringify([now.left, now.right]) !== JSON.stringify([q.matching.left, q.matching.right])) {
+          setQuestions((qs) => qs.map((x) => (x.id === q.id ? { ...x, matching: now } : x)))
+          return { error: { message: 'MATCHING_CHANGED' } }
+        }
+      }
+      return supabase.rpc('submit_answer', { p_seat: seatId, p_question: q.id, p_answer: answer })
+    })
 
   // 서술형: 사진 올리기 → 제출 기록 → AI 1차 채점 요청(기다리지 않음)
   async function submitPhoto(q: Question, blob: Blob) {
@@ -360,6 +397,19 @@ export default function OmrPage() {
         <p className="mb-4 rounded-2xl bg-sky p-4 text-2xl font-bold text-center">
           {exam ? '다 냈어요! 👏 선생님이 마감하면 결과와 해설을 볼 수 있어요.' : '다 풀었어요! 정답과 해설을 확인해요. 👏'}
         </p>
+      )}
+      {/* 정답·해설이 아직 안 왔을 때: 말없이 비어 있지 않게 */}
+      {locked && !(exam && isOpen) && !review && (
+        <div role="status" className="mb-4 flex flex-col items-center gap-3 rounded-2xl border-2 border-line bg-white p-4 text-center text-xl font-bold break-keep">
+          {reviewFailed ? (
+            <>
+              <p>정답과 해설을 불러오지 못했어요. 낸 답은 그대로 있어요.</p>
+              <button onClick={() => seatId && loadReview(seatId)} className="rounded-2xl bg-accent px-8 py-4 text-2xl font-bold text-white">🔄 다시 불러오기</button>
+            </>
+          ) : (
+            <p>⏳ 정답과 해설을 불러오는 중...</p>
+          )}
+        </div>
       )}
       {exam && isOpen && !finished && (
         <p className="mb-4 rounded-2xl border-2 border-line bg-white p-3 text-lg sm:text-xl font-bold text-center">📝 시험이에요. 답은 [다 풀었어요]를 누르기 전까지 고칠 수 있어요.</p>
@@ -686,6 +736,7 @@ export function QuestionRow(props: {
 
           {matching && (
             <MatchLines
+              key={JSON.stringify([matching.left, matching.right])} // 카드가 바뀌면 그리던 선을 비워요
               matching={matching}
               answer={cell.lastAnswer}
               solved={cell.solved}
@@ -1081,7 +1132,7 @@ function Status({ q, cell, exam, review }: { q: Question; cell: Cell; exam: bool
     // 시험: 마감 뒤에만 결과, 그 전에는 냈는지만
     if (review) {
       const ok = q.type === 'essay' ? review.my_verdict : review.my_correct == null ? null : review.my_correct ? 'o' : 'x'
-      if (ok === 'o') return <span className={`${base} bg-accent text-white`}>○ 정답</span>
+      if (ok === 'o') return <span className="mt-2 inline-block text-lg sm:text-xl font-bold whitespace-nowrap text-accent-dark">⭕ 맞았어요!</span>
       if (ok === 'partial') return <span className={`${base} bg-partial text-ink`}>△</span>
       if (ok === 'x') return <span className={`${base} bg-wrong-bg text-wrong`}>✗</span>
       return null
@@ -1089,7 +1140,7 @@ function Status({ q, cell, exam, review }: { q: Question; cell: Cell; exam: bool
     if (cell.attempts > 0 || cell.photo) return <span className={`${base} text-ink-soft`}>✓ 답을 적었어요</span>
     return null
   }
-  if (cell.solved) return <span className={`${base} bg-accent text-white`}>○ 정답</span>
+  if (cell.solved) return <span className="mt-2 inline-block text-lg sm:text-xl font-bold whitespace-nowrap text-accent-dark">⭕ 맞았어요!</span>
   if (q.type === 'essay') {
     if (cell.pending) return <span className={`${base} text-ink-soft`}>⏳ 선생님 확인 중</span>
     if (cell.verdict === 'partial') return <span className={`${base} bg-partial text-ink`}>△ 조금만 더</span>

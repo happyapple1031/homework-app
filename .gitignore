@@ -10,3 +10,6 @@ tsconfig.tsbuildinfo
 .vercel
 .claude/settings.local.json
 화면비교/
+
+# Supabase 도구가 만드는 임시 폴더
+supabase/.temp/

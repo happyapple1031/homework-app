@@ -5,7 +5,7 @@ import { fnErrorText } from './fnError'
 import { supabase } from './supabase'
 import { downscale } from './image'
 import { CIRCLED } from './types'
-import { encodeLinks, matchingProblem, type Matching } from './matching'
+import { CARD_IMAGE_NOTE, encodeLinks, matchingProblem, type Matching } from './matching'
 
 type AiQuestion = {
   no: number | null
@@ -35,6 +35,7 @@ type AiQuestion = {
   file?: number | null
   page?: number | null
   box?: number[] | null // [ymin, xmin, ymax, xmax], 쪽 전체 = 0~1000
+  match_boxes?: (number[] | null)[] // 선 잇기 왼쪽 그림 카드의 위치 (match_left 차례, box와 같은 쪽). 12/30 함수부터
 }
 /** 나누는 방법: number = 학습지 번호 하나가 한 문제(기본), blank = 빈칸마다 한 문제 */
 export type SplitMode = 'number' | 'blank'
@@ -228,7 +229,7 @@ export function toQuickInputText(r: WorksheetResult): string {
     // 선 잇기: "874-541→333 / 593-242→351 잇기: 351 / 333" (잇기: 뒤는 학습지에 인쇄된 오른쪽 차례)
     const match = r.split === 'number' ? matchingFromAi(q) : null
     const formatNote =
-      match ? (match.matching.left.some((s) => /^그림/.test(s)) ? '왼쪽 그림 카드에 ✂️로 그림을 넣어 주세요' : '') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
+      match ? (match.matching.left.some((s) => /^그림/.test(s)) ? CARD_IMAGE_NOTE : '') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
       : q.format && q.format !== 'normal' ? FORMAT_NOTE[q.format] : ''
     const note = [oneLine(q.note), formatNote].filter(Boolean).join(' · ')
     if (match) {

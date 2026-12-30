@@ -169,6 +169,7 @@ const MATCHING_NUMBER = `   - "matching" (선으로 잇기): 나누지 말고 �
      match_links: 왼쪽 카드마다 이어지는 오른쪽 카드가 몇 번째인지(첫 번째가 1).
      예: 왼쪽이 위부터 874-541, 593-242이고 오른쪽이 위부터 351, 333이면 match_left ["874-541", "593-242"], match_right ["351", "333"], match_links [2, 1].
      한쪽만 그림(도형·그래프 등)이면 그림 쪽을 match_left로 하고 "그림 1", "그림 2"처럼 위에서부터 이름을 붙이세요.
+     이때 match_boxes에 그 그림 카드마다 네모 [ymin, xmin, ymax, xmax]를 match_left와 같은 차례로 쓰세요 (규칙 12의 box와 같은 쪽, 쪽 전체 0~1000). 카드 하나의 그림과 그 안의 글자만 넣고, 옆 카드·잇는 점·문제 번호는 넣지 마세요. 그림 카드가 없으면 match_boxes는 비우세요.
      오른쪽에 짝이 없는 카드가 더 있어도 match_right에 모두 쓰세요. 왼쪽 카드는 모두 짝이 있어야 하니, 글자끼리인데 왼쪽이 더 많으면 양쪽을 바꿔 쓰세요.
      양쪽이 모두 그림이거나, 한 카드에 선이 여러 개 이어지면 match_left·match_right·match_links를 모두 비우세요.`
 const MATCHING_BLANK = `   - "matching" (선으로 잇기): 왼쪽(위쪽) 항목마다 문제 하나로 나누세요. label은 "9-(1)"처럼, answers에는 그 항목과 이어지는 쪽에 적힌 수·낱말·기호를 쓰세요.`
@@ -234,7 +235,7 @@ const PROMPT = `당신은 초등학교 3학년 담임교사를 돕는 보조 교
 const QUESTION_PROPS = [
   'no', 'label', 'prompt', 'format', 'work', 'type', 'choice', 'choices', 'answers', 'blanks',
   'match_left', 'match_right', 'match_links',
-  'model_answer', 'rubric', 'explanation', 'hints', 'topic', 'needs_check', 'note', 'file', 'page', 'box',
+  'model_answer', 'rubric', 'explanation', 'hints', 'topic', 'needs_check', 'note', 'file', 'page', 'box', 'match_boxes',
 ]
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -259,6 +260,7 @@ const RESPONSE_SCHEMA = {
           match_left: { type: 'ARRAY', items: { type: 'STRING' } },
           match_right: { type: 'ARRAY', items: { type: 'STRING' } },
           match_links: { type: 'ARRAY', items: { type: 'INTEGER' } },
+          match_boxes: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'INTEGER' } } },
           model_answer: { type: 'STRING' },
           rubric: { type: 'STRING' },
           explanation: { type: 'STRING' },
@@ -372,6 +374,8 @@ async function analyzeOnce(apiKey: string, model: string, files: InFile[], promp
       note: String(q.note ?? ''),
       // 문제 위치 (12/8): 몇 번째 파일·쪽의 어느 네모인지. 이상하면 null (앱이 그 문제는 자르지 않아요)
       ...cleanBox(q, files.length),
+      // 선 잇기 그림 카드의 위치 (12/30): match_left와 같은 차례, 같은 쪽. 이상한 것은 null
+      match_boxes: Array.isArray(q.match_boxes) ? q.match_boxes.slice(0, 10).map(cleanRect) : [],
     }
   })
   return { title: String(parsed.title ?? ''), has_answer_key: !!parsed.has_answer_key, questions, model }
@@ -385,12 +389,16 @@ function cleanBox(q: Record<string, unknown>, fileCount: number) {
   const file = Number(q.file ?? 0)
   const page = Number(q.page ?? 0)
   if (!Number.isInteger(file) || file < 0 || file >= fileCount || !Number.isInteger(page) || page < 0 || page > 50) return none
-  if (!Array.isArray(q.box) || q.box.length !== 4) return none
-  const b = q.box.map((v) => Math.round(Number(v)))
-  if (b.some((v) => !Number.isFinite(v))) return none
-  const [y0, x0, y1, x1] = b.map((v) => Math.min(1000, Math.max(0, v)))
-  if (y1 - y0 < 10 || x1 - x0 < 10) return none
-  return { file, page, box: [y0, x0, y1, x1] }
+  const box = cleanRect(q.box)
+  return box ? { file, page, box } : none
+}
+
+function cleanRect(v: unknown): number[] | null {
+  if (!Array.isArray(v) || v.length !== 4) return null
+  const b = v.map((n) => Math.round(Number(n)))
+  if (b.some((n) => !Number.isFinite(n))) return null
+  const [y0, x0, y1, x1] = b.map((n) => Math.min(1000, Math.max(0, n)))
+  return y1 - y0 < 10 || x1 - x0 < 10 ? null : [y0, x0, y1, x1]
 }
 
 // ---------- 위치만 찾기 (mode = 'locate', 12/9) ----------

@@ -38,6 +38,7 @@ export default function MatchLines({ matching, answer, solved, wrong, busy, disa
     const r = a.side === 'right' ? a.i : b.i
     // 한 카드에는 선 하나만: 전에 이은 선은 지워져요
     setMine(links.map((k, i) => (i === l ? r + 1 : k === r + 1 ? 0 : k)))
+    setWhy(null)
     setPicked(null)
   }
 
@@ -127,8 +128,15 @@ export default function MatchLines({ matching, answer, solved, wrong, busy, disa
     </div>
   )
   const full = links.every((k) => k > 0)
-  // 틀린 답을 그대로 또 내지 않게, 선을 바꿔야 [확인]이 켜져요
+  // 틀린 답을 그대로 또 내지 않게, 선을 바꿔야 낼 수 있어요
   const sameWrong = wrong && encodeLinks(links) === answer
+  const [why, setWhy] = useState<string | null>(null) // [확인]을 눌렀는데 못 내는 까닭. 버튼을 말없이 꺼 두면 고장 난 것처럼 보여요 (12/30)
+  const press = () => {
+    if (!full) return setWhy(`아직 안 이은 카드가 ${links.filter((k) => !k).length}장 있어요. 왼쪽 카드를 모두 이어 주세요.`)
+    if (sameWrong) return setWhy('방금 낸 답과 똑같아요. 선을 바꿔서 다시 내 보세요. 맞게 이은 것 같으면 선생님께 말해요.')
+    setWhy(null)
+    onSubmit(encodeLinks(links))
+  }
 
   return (
     <div>
@@ -165,17 +173,18 @@ export default function MatchLines({ matching, answer, solved, wrong, busy, disa
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={disabled || !full || sameWrong}
-            onClick={() => onSubmit(encodeLinks(links))}
-            className="h-14 sm:h-16 px-6 rounded-xl bg-accent text-white text-xl sm:text-2xl font-bold disabled:opacity-40"
+            disabled={disabled}
+            onClick={press}
+            className={`h-14 sm:h-16 px-6 rounded-xl bg-accent text-white text-xl sm:text-2xl font-bold disabled:opacity-40 ${!full || sameWrong ? 'opacity-60' : ''}`}
           >
             {busy ? '⏳' : '확인'}
           </button>
           {links.some((k) => k > 0) && (
-            <button type="button" disabled={disabled} onClick={() => { setMine(empty()); setPicked(null) }} className="h-14 sm:h-16 px-4 rounded-xl border-2 border-line bg-white text-lg sm:text-xl disabled:opacity-40">
+            <button type="button" disabled={disabled} onClick={() => { setMine(empty()); setPicked(null); setWhy(null) }} className="h-14 sm:h-16 px-4 rounded-xl border-2 border-line bg-white text-lg sm:text-xl disabled:opacity-40">
               모두 지우기
             </button>
           )}
+          {why && <p role="status" className="basis-full text-lg sm:text-xl font-bold text-wrong break-keep">{why}</p>}
         </div>
       )}
     </div>

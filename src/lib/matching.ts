@@ -10,6 +10,10 @@
 export type Matching = { left: string[]; right: string[]; left_images?: (string | null)[] }
 type Made = { matching: Matching; answer: string }
 
+/** AI가 읽은 그림 카드에 그림이 아직 없을 때 / 저절로 잘라 넣었을 때 "확인 필요"에 보여 줄 말 */
+export const CARD_IMAGE_NOTE = '왼쪽 그림 카드에 ✂️로 그림을 넣어 주세요'
+export const CARD_IMAGE_DONE = '🤖 AI가 저절로 자른 카드 그림이에요. 잘렸거나 다른 카드가 섞였으면 다시 잘라 주세요'
+
 export const MATCH_MIN = 2
 export const MATCH_MAX = 10
 const DIGITS = '1234567890' // 10번째는 0
