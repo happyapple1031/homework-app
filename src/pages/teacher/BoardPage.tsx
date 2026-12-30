@@ -225,6 +225,18 @@ export default function BoardPage() {
     loadLive()
   }
 
+  // [다 풀었어요]를 누른 학생이 못 맞힌 문제를 다시 풀 수 있게 (12/30). 낸 답과 맞힌 문제는 그대로예요
+  async function reopenSeat(seat: Seat) {
+    const what = exam
+      ? '[다 풀었어요]를 다시 누를 때까지 답을 고칠 수 있어요. 낸 답은 그대로 남아요.'
+      : '아직 못 맞힌 문제만 다시 풀 수 있어요. 낸 답과 맞힌 문제는 그대로 남아요.\n정답과 해설을 이미 봤을 수 있어요.'
+    if (!(await ask(`${seat.student_no}번이 다시 풀게 할까요?\n${what}`, { ok: '다시 풀게 하기' }))) return
+    const { data, error } = await supabase.from('seats').update({ finished_at: null }).eq('id', seat.id).select('id')
+    if (error) return tell(friendly(error))
+    if (!data?.length) return tell('바꾸지 못했어요. 화면을 새로고침하고 다시 해 주세요.')
+    loadLive()
+  }
+
   if (error) return <main className="p-8 text-wrong">{error}</main>
   if (!assignment) return <main className="p-8">불러오는 중...</main>
 
@@ -577,11 +589,20 @@ export default function BoardPage() {
                     )}
                     {marksOn && score.pending > 0 && <span className="ml-1 text-sm font-bold text-ink-soft" title="선생님 확인을 기다리는 서술형">📝{score.pending}</span>}
                     {seat?.finished_at && <span className="ml-1.5 text-sm text-accent font-bold">{dense ? '✔' : '✔ 완료'}</span>}
-                    {seat?.user_id && (
-                      <button onClick={() => releaseSeat(seat)} className={`ml-1.5 text-ink-soft/70 underline ${dense ? 'text-xs' : 'text-sm'}`} title="이 번호를 다른 태블릿에서 다시 들어올 수 있게 풀어요">
-                        {dense ? '풀기' : '자리 풀기'}
-                      </button>
-                    )}
+                    {/* 두 버튼은 위아래로: 번호 칸이 넓어져서 문제 칸을 가리지 않게 */}
+                    <span className={`ml-1.5 inline-flex flex-col items-start align-middle ${dense ? 'text-xs' : 'text-sm'}`}>
+                      {seat?.user_id && (
+                        <button onClick={() => releaseSeat(seat)} className="py-0.5 text-ink-soft/70 underline" title="이 번호를 다른 태블릿에서 다시 들어올 수 있게 풀어요">
+                          {dense ? '풀기' : '자리 풀기'}
+                        </button>
+                      )}
+                      {/* 모두 맞힌 학생은 다시 풀 문제가 없어서 안 보여요 (시험은 결과가 드러나지 않게 늘 보여요) */}
+                      {seat?.finished_at && assignment.is_open && (exam || score.correct < questions.length) && (
+                        <button onClick={() => reopenSeat(seat)} className="py-0.5 font-bold text-accent-dark underline" title="[다 풀었어요]를 누른 학생이 못 맞힌 문제를 다시 풀 수 있게 열어요">
+                          {dense ? '다시' : '다시 풀게 하기'}
+                        </button>
+                      )}
+                    </span>
                   </th>
                   {questions.map((q) => (
                     <GridCell

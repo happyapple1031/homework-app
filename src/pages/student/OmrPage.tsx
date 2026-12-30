@@ -28,6 +28,8 @@ export default function OmrPage() {
   const [questions, setQuestions] = useState<Question[]>([])
   const [events, setEvents] = useState<EventRow[]>([])
   const [finished, setFinished] = useState(false)
+  const finishedRef = useRef(false) // 실시간 신호를 받을 때 지금 상태를 알려고
+  finishedRef.current = finished
   const [review, setReview] = useState<Record<string, ReviewItem> | null>(null)
   const [reviewFailed, setReviewFailed] = useState(false) // 정답·해설을 못 불러옴 (인터넷)
   const reviewSeq = useRef(0)
@@ -135,6 +137,14 @@ export default function OmrPage() {
           })
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events', filter: `seat_id=eq.${seat_id}` }, () => {
             loadEvents(seat_id)
+          })
+          // 선생님이 [다시 풀게 하기]를 누르면 바로 다시 풀 수 있게 열어요 (12/30)
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'seats', filter: `id=eq.${seat_id}` }, (payload) => {
+            if (!finishedRef.current || (payload.new as { finished_at?: string | null }).finished_at !== null) return
+            setFinished(false)
+            setCelebrate(false)
+            showToast('선생님이 다시 풀 수 있게 열어 줬어요!')
+            refresh()
           })
           // 선생님이 정답을 고쳐서 다시 채점하면 내 기록이 바뀌어요
           .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'events', filter: `seat_id=eq.${seat_id}` }, () => {

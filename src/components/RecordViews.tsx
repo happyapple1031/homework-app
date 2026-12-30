@@ -426,7 +426,9 @@ function notSolvedYet(list: LogRow[], q: Question): boolean {
 function StudentFlow({ rows, questions, studentNo, timing }: { rows: LogRow[]; questions: Question[]; studentNo: number; timing: LogTiming }) {
   const sorted = [...rows].sort((a, b) => a.id - b.id)
   const first = sorted[0]
-  const finished = sorted.find((r) => r.kind === 'finished')
+  // 선생님이 [다시 풀게 하기]를 누르면 다 푼 뒤에도 답이 더 있을 수 있어요 → 마지막 답보다 뒤에 있는 "다 풀었어요"만
+  const last = [...sorted].reverse().find((r) => r.kind === 'finished' || r.kind === 'answer' || r.kind === 'photo')
+  const finished = last?.kind === 'finished' ? last : undefined
   const byQ = new Map<string, LogRow[]>()
   for (const r of sorted) {
     if (!r.questionId) continue
@@ -519,6 +521,7 @@ function briefStudents(rows: LogRow[]): StudentBrief[] {
     const b = map.get(r.studentNo) ?? { solved: new Set<string>(), wrong: 0, help: new Map<string, string>(), finished: false }
     map.set(r.studentNo, b)
     if (r.kind === 'finished') b.finished = true
+    if (r.kind === 'answer' || r.kind === 'photo') b.finished = false // 다시 푸는 중
     if (!r.questionId) continue
     if (r.kind === 'answer' && r.correct) b.solved.add(r.questionId)
     // 서술형은 확정을 바꿀 수 있어서 마지막 확정이 결과예요
