@@ -232,8 +232,10 @@ export function toQuickInputText(r: WorksheetResult): string {
     if (!r.has_answer_key && q.work?.trim()) lines.push(`# 💭 ${at} 풀이: ${oneLine(q.work)}`)
     // 선 잇기: "874-541→333 / 593-242→351 잇기: 351 / 333" (잇기: 뒤는 학습지에 인쇄된 오른쪽 차례)
     const match = r.split === 'number' ? matchingFromAi(q) : null
+    // 카드 묶음이 3개인 선 잇기(나눗셈식-곱셈식-몫)는 AI가 두 문제로 나눠요 (12/31 함수부터)
+    const splitMatch = !!match && q.no != null && r.questions.some((o, k) => k !== i && o.no === q.no && !!matchingFromAi(o))
     const formatNote =
-      match ? (match.matching.left.some((s) => /^그림/.test(s)) ? CARD_IMAGE_NOTE : '') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
+      match ? [splitMatch ? '세 묶음 선 잇기라 두 문제로 나눴어요' : '', match.matching.left.some((s) => /^그림/.test(s)) ? CARD_IMAGE_NOTE : ''].filter(Boolean).join(' · ') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
       : anyOrderFromAi(q) ? '기호 순서가 달라도 맞게 해 뒀어요'
       : q.format && q.format !== 'normal' ? FORMAT_NOTE[q.format] : ''
     const note = [oneLine(q.note), formatNote].filter(Boolean).join(' · ')
