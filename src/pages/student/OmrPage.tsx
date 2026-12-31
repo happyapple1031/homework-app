@@ -274,7 +274,7 @@ export default function OmrPage() {
       if (q.matching) {
         const { data } = await supabase.from('questions').select('matching').eq('id', q.id).maybeSingle()
         const now = data?.matching as Question['matching']
-        if (now && JSON.stringify([now.left, now.right]) !== JSON.stringify([q.matching.left, q.matching.right])) {
+        if (now && JSON.stringify([now.left, now.mid, now.right]) !== JSON.stringify([q.matching.left, q.matching.mid, q.matching.right])) {
           setQuestions((qs) => qs.map((x) => (x.id === q.id ? { ...x, matching: now } : x)))
           return { error: { message: 'MATCHING_CHANGED' } }
         }
@@ -746,7 +746,7 @@ export function QuestionRow(props: {
 
           {matching && (
             <MatchLines
-              key={JSON.stringify([matching.left, matching.right])} // 카드가 바뀌면 그리던 선을 비워요
+              key={JSON.stringify([matching.left, matching.mid, matching.right])} // 카드가 바뀌면 그리던 선을 비워요
               matching={matching}
               answer={cell.lastAnswer}
               solved={cell.solved}

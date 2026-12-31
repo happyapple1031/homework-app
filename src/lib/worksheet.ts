@@ -36,6 +36,9 @@ type AiQuestion = {
   file?: number | null
   page?: number | null
   box?: number[] | null // [ymin, xmin, ymax, xmax], 쪽 전체 = 0~1000
+  // 세 줄 선 잇기: 서버는 두 문제로 나눠 보내고, 앱이 하나로 합치면서 채워요 (joinTriples)
+  match_mid?: string[]
+  match_mid_links?: number[]
   match_boxes?: (number[] | null)[] // 선 잇기 왼쪽 그림 카드의 위치 (match_left 차례, box와 같은 쪽). 12/30 함수부터
 }
 /** 나누는 방법: number = 학습지 번호 하나가 한 문제(기본), blank = 빈칸마다 한 문제 */
@@ -106,7 +109,46 @@ export async function analyzeWorksheet(files: File[], hint: string, split: Split
   const prepared = await Promise.all(files.map(prepare))
   const { data, error } = await supabase.functions.invoke('parse-worksheet', { body: { files: prepared, hint, split, topics } })
   if (error) throw new Error(await fnErrorText(error, 'parse-worksheet', '학습지를 2~3쪽씩 나눠서 올려 주세요.'))
-  return data as WorksheetResult
+  const r = data as WorksheetResult
+  return split === 'number' ? { ...r, questions: joinTriples(r.questions) } : r
+}
+
+/** 카드 묶음이 3개인 선 잇기(나눗셈식-곱셈식-몫)는 AI가 "7-(1)", "7-(2)" 두 문제로 나눠 줘요. 학습지처럼 한 문제(세 줄)로 합쳐요 (12/31).
+ *  왼쪽 카드가 똑같고 카드 수가 모두 맞을 때만. 아니면 두 문제 그대로 둬요 */
+export function joinTriples(questions: AiQuestion[]): AiQuestion[] {
+  const out: AiQuestion[] = []
+  for (let i = 0; i < questions.length; i++) {
+    const a = questions[i]
+    const b = questions[i + 1]
+    const ma = matchingFromAi(a)
+    const mb = b && a.no != null && a.no === b.no && questions.filter((q) => q.no === a.no).length === 2 ? matchingFromAi(b) : null
+    const joined = ma && mb && JSON.stringify(ma.matching.left) === JSON.stringify(mb.matching.left) ? joinTwo(a, b) : null
+    if (joined && matchingFromAi(joined)) {
+      out.push(joined)
+      i++
+    } else out.push(a)
+  }
+  return out
+}
+
+function joinTwo(a: AiQuestion, b: AiQuestion): AiQuestion {
+  const both = (x: string | undefined, y: string | undefined) => [...new Set([oneLine(x ?? ''), oneLine(y ?? '')])].filter(Boolean).join(' ')
+  // 두 문제 글에 똑같이 있는 문장(원래 발문)만 남겨요
+  const sentences = (s: string) => oneLine(s).split(/(?<=[.?!])\s+/)
+  const common = sentences(a.prompt ?? '').filter((s) => s && sentences(b.prompt ?? '').includes(s)).join(' ')
+  return {
+    ...a,
+    label: a.label.replace(/\s*-?\s*\(1\)$/, '') || String(a.no ?? ''),
+    prompt: common || '관계있는 것끼리 이어 보세요.',
+    work: both(a.work, b.work),
+    explanation: both(a.explanation, b.explanation),
+    note: both(a.note, b.note),
+    needs_check: a.needs_check || b.needs_check,
+    match_mid: a.match_right,
+    match_mid_links: a.match_links,
+    match_right: b.match_right,
+    match_links: b.match_links,
+  }
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -171,13 +213,14 @@ export function blanksOf(q: Pick<AiQuestion, 'type' | 'blanks'>, answers: string
 
 /** AI가 읽은 잇기 문제 → 선 잇기 카드. 왼쪽 그림 카드는 "그림 1"로 (그림은 선생님이 ✂️로 넣어요).
  *  오른쪽이 그림이거나 짝이 안 맞으면 null (예전처럼 답 칸으로) */
-export function matchingFromAi(q: Pick<AiQuestion, 'type' | 'format' | 'match_left' | 'match_right' | 'match_links'>): { matching: Matching; answer: string } | null {
+export function matchingFromAi(q: Pick<AiQuestion, 'type' | 'format' | 'match_left' | 'match_right' | 'match_links' | 'match_mid' | 'match_mid_links'>): { matching: Matching; answer: string } | null {
   if (q.type !== 'short' || q.format !== 'matching' || !q.match_left || !q.match_right || !q.match_links) return null
   // 한 줄 입력에서 나누는 기호로 쓰는 글자는 빼요 (1,000과 1/2은 그대로)
   const card = (s: string) => oneLine(s.replace(/,(?!\d{3}(?!\d))|→|↔|->|=>|\||또는|(?<!\d)\/|\/(?!\d)|#/g, ' ').replace(/([가-힣]\d?)\s*[:：]/g, '$1 ')).slice(0, 30)
-  const matching = { left: q.match_left.map(card), right: q.match_right.map(card) }
-  if (matching.right.some((s) => /^\[?그림/.test(s))) return null
-  const answer = encodeLinks(q.match_links)
+  const triple = q.match_mid && q.match_mid_links
+  const matching: Matching = { left: q.match_left.map(card), ...(triple ? { mid: q.match_mid!.map(card) } : {}), right: q.match_right.map(card) }
+  if ([...(matching.mid ?? []), ...matching.right].some((s) => /^\[?그림/.test(s))) return null
+  const answer = (triple ? encodeLinks(q.match_mid_links!) : '') + encodeLinks(q.match_links)
   return matchingProblem(matching, answer) ? null : { matching, answer }
 }
 
@@ -235,13 +278,13 @@ export function toQuickInputText(r: WorksheetResult): string {
     // 카드 묶음이 3개인 선 잇기(나눗셈식-곱셈식-몫)는 AI가 두 문제로 나눠요 (12/31 함수부터)
     const splitMatch = !!match && q.no != null && r.questions.some((o, k) => k !== i && o.no === q.no && !!matchingFromAi(o))
     const formatNote =
-      match ? [splitMatch ? '세 묶음 선 잇기라 두 문제로 나눴어요' : '', match.matching.left.some((s) => /^그림/.test(s)) ? CARD_IMAGE_NOTE : ''].filter(Boolean).join(' · ') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
+      match ? [match.matching.mid ? '세 줄 선 잇기예요. 짝이 맞는지 봐 주세요' : splitMatch ? '세 묶음 선 잇기라 두 문제로 나눴어요' : '', match.matching.left.some((s) => /^그림/.test(s)) ? CARD_IMAGE_NOTE : ''].filter(Boolean).join(' · ') : q.format === 'matching' && r.split !== 'number' ? '잇기를 한 줄씩 나눴어요'
       : anyOrderFromAi(q) ? '기호 순서가 달라도 맞게 해 뒀어요'
       : q.format && q.format !== 'normal' ? FORMAT_NOTE[q.format] : ''
     const note = [oneLine(q.note), formatNote].filter(Boolean).join(' · ')
     if (match) {
-      const { left, right } = match.matching
-      body = left.map((l, i) => `${l}→${right[q.match_links![i] - 1]}`).join(' / ')
+      const { left, mid, right } = match.matching
+      body = left.map((l, i) => `${l}→${mid ? `${mid[q.match_mid_links![i] - 1]}→` : ''}${right[q.match_links![i] - 1]}`).join(' / ')
       blanksOff = false
     }
     if (body && blanksOff) {
@@ -260,7 +303,7 @@ export function toQuickInputText(r: WorksheetResult): string {
     // 모두 고르기(①~⑤)는 학생 화면에 번호 버튼으로. 정답은 작은 번호부터 붙인 하나만 (예: 15)
     const isMulti = q.type === 'short' && q.format === 'multi_choice' && (q.choices?.length ?? 0) > 0
     if (isMulti) body = [...new Set(q.choices!)].filter((n) => n >= 1 && n <= 9).sort((a, b) => a - b).join('')
-    const blankPart = match ? ` 잇기: ${match.matching.right.join(' / ')}` : isMulti ? ' 고르기: 5' : blanks ? ` 칸: ${blanks}` : body && anyOrderFromAi(q) ? ' 순서: 상관없이' : ''
+    const blankPart = match ? ` 잇기: ${match.matching.mid ? `${match.matching.mid.join(' / ')} → ` : ''}${match.matching.right.join(' / ')}` : isMulti ? ' 고르기: 5' : blanks ? ` 칸: ${blanks}` : body && anyOrderFromAi(q) ? ' 순서: 상관없이' : ''
     // 문제 글: 학생 화면 답 칸 위에 보여요 (태블릿으로 풀 때). 이름표로 잘못 나뉘지 않게 ":"는 바꿔요
     const promptPart = body && q.prompt?.trim() ? ` 문제: ${oneLine(q.prompt).replace(/[:：]/g, ' ')}` : ''
     lines.push(`${n} ${body}${blankPart}${sheet}${topicPart}${promptPart}${exp}`.trimEnd())

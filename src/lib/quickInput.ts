@@ -14,6 +14,7 @@
 //  11 546 728 칸: 2          → "칸:" 빈칸 2개 (학생 화면에 답 칸 2개, 순서 상관없이 채점). 정답은 빈칸 수만큼 띄어 써요
 //  12 3 5 칸: (1) (2)        → 이름 있는 빈칸 (학습지에 (1)(2)·㉠㉡이 있을 때). 순서까지 맞아야 정답
 //  13 15 고르기: 5          → 모두 고르기 (학생 화면에 ①~⑤ 버튼, 여러 개 골라요). 정답은 번호를 붙여서(①⑤ → 15)
+//     36÷6→6×6=36→6 / 72÷9→9×8=72→8 잇기: → 세 줄 선 잇기 (왼쪽→가운데→오른쪽)
 //  15 나다 순서: 상관없이    → 기호 순서가 달라도 정답 (나다, 다나 모두). "모두 찾아 기호를 쓰세요" 같은 문제에
 //  14 874-541→333 / 593-242→351 잇기: → 선 잇기 (맞는 짝끼리 → 또는 ->). "잇기:" 뒤에 오른쪽 카드 차례를 적으면(351 / 333)
 //                              그 차례대로, 비워 두면 섞어서 학생 화면에 보여요. 짝이 없는 남는 카드는 왼쪽을 비워요(→999)
@@ -102,6 +103,19 @@ function matchingOf(body: string, order: string): { matching: Matching; answer: 
   // 왼쪽을 비우면(→반직선 ㄱㄴ) 짝이 없는 남는 카드
   const extras = pairs.filter((p) => p.length === 2 && !p[0] && p[1]).map((p) => p[1])
   const real = pairs.filter((p) => !(p.length === 2 && !p[0] && p[1]))
+  // 세 줄 선 잇기 (12/31): "36÷6→6×6=36→6". 차례는 "잇기: 가운데 카드들 → 오른쪽 카드들"
+  if (real.length >= 2 && real.every((p) => p.length === 3 && p.every(Boolean))) {
+    if (extras.length) return '세 줄 선 잇기에는 남는 카드를 넣을 수 없어요.'
+    const r = shufflePairs(real.map((p) => [p[0], p[2]] as [string, string]), [], undefined, real.map((p) => p[1]))
+    if (order !== SHUFFLE) {
+      const [mid, right, ...more] = order.split(/\s*(?:→|->|=>|↔)\s*/).map(splitAnswers)
+      const fits = (cards: string[] | undefined, k: number) => cards?.length === real.length && real.every((p) => cards.includes(p[k]))
+      if (more.length || !fits(mid, 1) || !fits(right, 2)) return '"잇기:" 뒤의 카드가 짝과 달라요. "가운데 카드들 → 오른쪽 카드들"로 적거나, 비워 두면 알아서 섞어요.'
+      r.matching = { ...r.matching, mid, right }
+      r.answer = encodeLinks(real.map((p) => mid.indexOf(p[1]) + 1)) + encodeLinks(real.map((p) => right.indexOf(p[2]) + 1))
+    }
+    return matchingProblem(r.matching, r.answer) ?? r
+  }
   if (real.length < 2 || real.some((p) => p.length !== 2 || !p[0] || !p[1])) return '선 잇기는 맞는 짝을 →로 이어 적어 주세요 (예: 874-541→333 / 593-242→351 잇기:).'
   const shuffled = shufflePairs(real as [string, string][], extras)
   const right = order === SHUFFLE ? null : splitAnswers(order)

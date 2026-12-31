@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import { friendly } from '../lib/errors'
 import { downscale } from '../lib/image'
 import {
-  MATCH_MAX, MATCH_MIN, addExtra, addPair, cleanMatching, decodeLinks, extrasOf, leftName, linksOf, matchingProblem, pairsOf, removeExtra, removePair, shufflePairs,
+  MATCH_MAX, MATCH_MIN, addExtra, addMid, addPair, cleanMatching, decodeLinks, dropMid, extrasOf, leftName, linksOf, matchingProblem, midSpotsOf, pairsOf, removeExtra, removePair, shufflePairs,
   type Matching,
 } from '../lib/matching'
 import { sheetUrl, uploadPromptImage } from '../lib/sheet'
@@ -47,7 +47,7 @@ export default function MatchEditor({ matching, acceptedText, blanks, canShuffle
 
   function turnOff() {
     const m = matching!
-    if (m.left_images?.some(Boolean) || m.right.length > m.left.length) turnedOff.current = { matching: m, multi: null, blanks: '', acceptedText }
+    if (m.mid || m.left_images?.some(Boolean) || m.right.length > m.left.length) turnedOff.current = { matching: m, multi: null, blanks: '', acceptedText }
     const pairs = pairsOf(m, answer).map(([, r], i) => [leftName(m, i), r].map((s) => s.replace(/\s+/g, '')))
     const filled = pairs.every(([l, r]) => l && r)
     onChange({ matching: null, acceptedText: filled ? pairs.map((p) => p[1]).join(' ') : '', blanks: filled ? pairs.map((p) => p[0]).join(' ') : '' })
@@ -55,7 +55,20 @@ export default function MatchEditor({ matching, acceptedText, blanks, canShuffle
 
   const pairs = matching ? pairsOf(matching, answer) : []
   const extras = matching ? extrasOf(matching, answer) : []
+  const mids = matching ? midSpotsOf(matching, answer) : null // 세 줄이면 짝마다 가운데 카드의 자리
+  const [oldMid, setOldMid] = useState<string[] | null>(null) // 가운데 줄을 실수로 껐다 켜도 글자가 그대로 (짝 차례)
   const images = matching?.left_images ?? []
+  const setMid = (at: number, v: string) => onChange({ matching: { ...matching!, mid: matching!.mid!.map((s, k) => (k === at ? v : s)) } })
+  function toggleMid(on: boolean) {
+    if (!on) {
+      setOldMid(mids!.map((at) => matching!.mid![at]))
+      return put(dropMid(matching!, answer))
+    }
+    const r = addMid(matching!, answer)
+    const spots = midSpotsOf(r.matching, r.answer)!
+    if (oldMid?.length === spots.length) spots.forEach((at, i) => (r.matching.mid![at] = oldMid[i]))
+    put(r)
+  }
   const setLeft = (i: number, v: string) => onChange({ matching: { ...matching!, left: matching!.left.map((s, k) => (k === i ? v : s)) } })
   const setRight = (at: number, v: string) => onChange({ matching: { ...matching!, right: matching!.right.map((s, k) => (k === at ? v : s)) } })
   const setImage = (i: number, path: string | null) => {
@@ -90,7 +103,15 @@ export default function MatchEditor({ matching, acceptedText, blanks, canShuffle
       </label>
       {matching && (
         <>
-          <span className="text-sm text-ink-soft">맞는 짝끼리 나란히 적어요. 학생에게는 오른쪽이 섞여서 보여요. 왼쪽 카드에는 그림을 넣어도 돼요.</span>
+          <span className="text-sm text-ink-soft">맞는 짝끼리 나란히 적어요. 학생에게는 {mids ? '가운데와 오른쪽이' : '오른쪽이'} 섞여서 보여요. 왼쪽 카드에는 그림을 넣어도 돼요.</span>
+          {/* 이미 낸 답이 있을 수 있는 문제는 줄 수를 바꾸면 낸 답을 읽을 수 없어요 */}
+          {canShuffle && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={!!mids} disabled={extras.length > 0} onChange={(e) => toggleMid(e.target.checked)} />
+              <b className="shrink-0">가운데 줄 넣기</b>
+              <span className="text-ink-soft">{extras.length > 0 ? '남는 카드를 빼면 쓸 수 있어요' : '세 줄을 이어요 (나눗셈식 — 곱셈식 — 몫)'}</span>
+            </label>
+          )}
           {pairs.map(([l, r], i) => (
             <div key={i} className="flex items-start gap-2">
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -123,6 +144,14 @@ export default function MatchEditor({ matching, acceptedText, blanks, canShuffle
                 </div>
               </div>
               <span aria-hidden="true" className="py-2">—</span>
+              {mids && (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <input value={matching.mid![mids[i]]} maxLength={30} onChange={(e) => setMid(mids[i], e.target.value)} placeholder="가운데" aria-label={`${i + 1}번째 짝 가운데`} className={input} />
+                  </div>
+                  <span aria-hidden="true" className="py-2">—</span>
+                </>
+              )}
               <div className="min-w-0 flex-1">
                 <input value={r} maxLength={30} onChange={(e) => setRight((linksOf(matching, answer) ?? [])[i] - 1, e.target.value)} placeholder="333" aria-label={`${i + 1}번째 짝 오른쪽`} className={input} />
               </div>
@@ -149,9 +178,9 @@ export default function MatchEditor({ matching, acceptedText, blanks, canShuffle
           ))}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <button type="button" disabled={matching.right.length >= MATCH_MAX} onClick={() => put(addPair(matching, answer))} className="rounded-xl border border-line bg-white px-3 py-1.5 font-bold disabled:opacity-40">+ 짝 더하기</button>
-            <button type="button" disabled={matching.right.length >= MATCH_MAX} onClick={() => put(addExtra(matching, answer, canShuffle))} className="rounded-xl border border-line bg-white px-3 py-1.5 font-bold disabled:opacity-40" title="오른쪽에만 있고 짝이 없는 카드">+ 남는 카드</button>
-            {canShuffle && <button type="button" onClick={() => put(shufflePairs(pairs, extras.map((at) => matching.right[at]), matching.left_images))} className="rounded-xl border border-line bg-white px-3 py-1.5 font-bold">오른쪽 다시 섞기</button>}
-            {!matchingProblem(cleanMatching(matching), answer) && <span className="text-ink-soft break-words">학생 화면 오른쪽 차례: {matching.right.join(' · ')}</span>}
+            {!mids && <button type="button" disabled={matching.right.length >= MATCH_MAX} onClick={() => put(addExtra(matching, answer, canShuffle))} className="rounded-xl border border-line bg-white px-3 py-1.5 font-bold disabled:opacity-40" title="오른쪽에만 있고 짝이 없는 카드">+ 남는 카드</button>}
+            {canShuffle && <button type="button" onClick={() => put(shufflePairs(pairs, extras.map((at) => matching.right[at]), matching.left_images, mids?.map((at) => matching.mid![at])))} className="rounded-xl border border-line bg-white px-3 py-1.5 font-bold">{mids ? '다시 섞기' : '오른쪽 다시 섞기'}</button>}
+            {!matchingProblem(cleanMatching(matching), answer) && <span className="text-ink-soft break-words">학생 화면 {matching.mid && `가운데 차례: ${matching.mid.join(' · ')} / `}오른쪽 차례: {matching.right.join(' · ')}</span>}
           </div>
           {error && <p className="text-sm font-bold text-wrong">{error}</p>}
         </>
